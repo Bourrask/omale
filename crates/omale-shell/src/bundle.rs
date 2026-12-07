@@ -244,7 +244,7 @@ fn inline_json(value: &impl Serialize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{bundle, ASSET_PREFIX, ID, UI};
+    use crate::bundle;
 
     #[test]
     fn vendor_specifiers() {
@@ -327,8 +327,10 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "ui")]
     #[test]
     fn the_embedded_bundle_resolves_by_entry_name() {
+        use crate::{ASSET_PREFIX, ID, UI};
         let b = bundle();
         b.check(ID).expect("complete bundle");
         let main = b.main_entry_url.as_deref().unwrap();

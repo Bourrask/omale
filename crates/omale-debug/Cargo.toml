@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 description = "Dev-only debug console generated from module contracts: outbox, per-consumer delivery, DLQ replay, event injection. Depend on it from a dev binary only."
 
+[features]
+# Builds and embeds the console SPA (ui/), which needs Node.js 22 and pnpm.
+ui = []
+
 [dependencies]
 omale.workspace = true
 axum.workspace = true

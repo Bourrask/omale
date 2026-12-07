@@ -70,7 +70,7 @@ async fn console_serves_the_spa_and_its_json_apis() -> anyhow::Result<()> {
 
     let router = omale_debug::console(app.debug_source());
 
-    assert_spa_is_embedded(&router).await;
+    assert_console_page(&router).await;
     assert_overview_and_contracts(&router).await;
 
     // Delivery status lives on the outbox event, not on an inbox page (see
@@ -96,7 +96,8 @@ async fn console_serves_the_spa_and_its_json_apis() -> anyhow::Result<()> {
 }
 
 /// The SPA shell and its bundled assets.
-async fn assert_spa_is_embedded(router: &axum::Router) {
+#[cfg(feature = "ui")]
+async fn assert_console_page(router: &axum::Router) {
     let (s, body) = get(router, "/_debug").await;
     assert_eq!(s, 200);
     assert!(
@@ -109,6 +110,18 @@ async fn assert_spa_is_embedded(router: &axum::Router) {
     let (s, css) = get(router, "/_debug/assets/app.css").await;
     assert_eq!(s, 200);
     assert!(!css.is_empty(), "styles are embedded");
+}
+
+/// Without the UI build the page says how to get it; the JSON APIs still work.
+#[cfg(not(feature = "ui"))]
+async fn assert_console_page(router: &axum::Router) {
+    let (s, body) = get(router, "/_debug").await;
+    assert_eq!(s, 200);
+    assert!(body.contains("feature <code>ui</code>"), "{body}");
+    assert!(!body.contains("/_debug/assets/app.js"), "{body}");
+    for asset in ["/_debug/assets/app.js", "/_debug/assets/app.css"] {
+        assert_eq!(get(router, asset).await.0, 404, "{asset}");
+    }
 }
 
 async fn assert_overview_and_contracts(router: &axum::Router) {

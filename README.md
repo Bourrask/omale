@@ -31,8 +31,8 @@ code), OpenAPI from handler types, metrics, tracing and a Helm chart.
 ## Quickstart
 
 You need Rust 1.95 (`rust-toolchain.toml` pins it), Docker, and
-[`just`](https://github.com/casey/just). Node 22 and pnpm are only needed
-for the crates that build a UI.
+[`just`](https://github.com/casey/just). Node 22 and pnpm are only needed for
+the bundled shell and debug-console UIs (cargo feature `ui`).
 
 ```sh
 git clone <this repository> omale && cd omale

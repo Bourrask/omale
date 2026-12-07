@@ -2,7 +2,8 @@
 //! built into cargo's `OUT_DIR`, never into the source tree, and no `dist/`
 //! lives in git; the crate embeds it with `include_dir!("$OUT_DIR/ui")`.
 //! Cargo is told every UI input, because `include_dir!` alone tracks nothing.
-//! Node.js and pnpm must be on `PATH`.
+//! Node.js and pnpm must be on `PATH` whenever a build runs; [`build_if_feature`]
+//! makes that opt-in behind a cargo feature.
 //!
 //! ```no_run
 //! // in build.rs's `main`
@@ -19,6 +20,31 @@ pub mod install;
 /// always compiles the upstream sources of the very version its Rust side
 /// links, and a lone clone needs nothing beyond cargo's own fetch.
 pub const PNPMFILE: &str = include_str!("../pnpmfile.cjs");
+
+/// Runs `build` only when the crate's cargo feature `feature` is on;
+/// Node.js and pnpm are needed only by those who enable it. Otherwise leaves
+/// an empty `$OUT_DIR/ui`, which `include_dir!` still requires. Returns
+/// whether it built.
+///
+/// ```no_run
+/// // in build.rs's `main`
+/// omale_ui_build::build_if_feature("ui", || omale_ui_build::build("ui"));
+/// ```
+pub fn build_if_feature(feature: &str, build: impl FnOnce()) -> bool {
+    let var = format!("CARGO_FEATURE_{}", feature.to_uppercase().replace('-', "_"));
+    if std::env::var_os(var).is_some() {
+        build();
+        return true;
+    }
+    let out = PathBuf::from(env("OUT_DIR")).join("ui");
+    // Cargo keeps one OUT_DIR across feature sets: a build left from when the
+    // feature was on must not be embedded.
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out).expect("create OUT_DIR/ui");
+    // Without it cargo reruns this script on any change in the package.
+    println!("cargo:rerun-if-changed=build.rs");
+    false
+}
 
 /// Builds the Vite project at `<crate>/<ui_dir>` into `$OUT_DIR/ui`.
 ///

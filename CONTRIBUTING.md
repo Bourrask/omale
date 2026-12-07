@@ -4,8 +4,9 @@
 
 - Rust 1.95 with rustfmt and clippy. `rust-toolchain.toml` pins it.
 - Docker, for the test Postgres.
-- Node 22 and pnpm (`corepack enable`). Crates with a UI build it from
-  `build.rs`; `cargo test --workspace` needs them. Use pnpm only, never npm.
+- Node 22 and pnpm (`corepack enable`) for the UI: `just`, `pnpm -r test`, and
+  the crates' `ui` feature (off by default), whose `build.rs` builds the UI.
+  `cargo test --workspace` runs without them. Use pnpm only, never npm.
 - [`just`](https://github.com/casey/just).
 
 ## Running the checks

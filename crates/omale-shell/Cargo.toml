@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 description = "The framework-provided frontend shell: composes every module's UI remote from /manifest.json."
 
+[features]
+# Builds and embeds the SPA (ui/), which needs Node.js 22 and pnpm.
+ui = []
+
 [dependencies]
 omale.workspace = true
 axum.workspace = true

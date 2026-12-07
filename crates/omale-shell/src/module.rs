@@ -26,6 +26,9 @@ impl Default for ShellConfig {
     }
 }
 
+const NOT_BUILT: &str = "omale-shell was built without feature `ui` (needs Node 22 + pnpm): add \
+                         `features = [\"ui\"]` to its dependency";
+
 pub struct Shell;
 
 #[async_trait::async_trait]
@@ -57,6 +60,7 @@ impl Module for Shell {
     }
 
     async fn start(&self, _mc: &ModuleCtx<Self>, _ctx: &AppCtx) -> anyhow::Result<()> {
+        anyhow::ensure!(cfg!(feature = "ui"), NOT_BUILT);
         bundle().check(ID)
     }
 }

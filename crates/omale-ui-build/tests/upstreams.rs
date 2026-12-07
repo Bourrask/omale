@@ -1,3 +1,4 @@
+#![cfg(feature = "node-tests")]
 //! These spawn node (and a stand-in cargo) and stay out of `helpers.rs`,
 //! whose lock test a spawned child could otherwise flake.
 

@@ -42,15 +42,9 @@ fn main() {
 }
 ```
 
-`ui/vite.config.ts` uses `omaleRemote({ module: "tasks", entries: { user:
-"src/user.tsx", operator: "src/operator.tsx" }, port: 5180 })` from
-`@omale/shell-kit/vite-remote`; the package's `build` script runs
-`omale-remote-build user operator`; `@omale/shell-kit` is a `link:` to
-`crates/omale-shell/kit`. `build.rs` runs `pnpm install --frozen-lockfile` at
-the pnpm workspace root when needed, then the build into `OUT_DIR`, and
-reruns when sources change. Node and pnpm are build requirements; no build
-output is committed. `omaleRemote` keeps React a bare import: a remote must
-never bundle React.
+`build.rs` runs `pnpm install --frozen-lockfile` at the pnpm workspace root when
+needed, then the build into `OUT_DIR`. It reruns when sources change. Node and
+pnpm are build requirements, and no build output is committed.
 
 In `ui/`, `vite.config.ts` uses
 `omaleRemote({ module: "tasks", entries: { user: "src/user.tsx", operator: "src/operator.tsx" }, port: 5180 })`
@@ -108,8 +102,15 @@ not loaded; unwired ones are left out.
 
 ## The shell
 
-Add `.module(omale_shell::Shell)` to the host. It serves the SPA at `/` and
-`/ui/*` on both listeners, renders the nav, an org switcher and a theme
+Add `.module(omale_shell::Shell)` to the host, with the SPA built in:
+`omale-shell = { ..., features = ["ui"] }` (needs Node 22 and pnpm at build
+time). Without the feature the host refuses to boot with the shell composed;
+`Bundle`, `ShellConfig` and the shared React constants stay available, for a
+product shell of its own. Likewise `omale-debug` serves its console page only
+with `features = ["ui"]`; its JSON API under `/_debug/api/` needs no Node.
+
+The shell serves the SPA at `/` and `/ui/*`
+on both listeners, renders the nav, an org switcher and a theme
 toggle, and loads the active page's remote. In development,
 `[shell] remote_overrides.tasks = "http://127.0.0.1:5180/src/user.tsx"` loads
 one remote from its Vite dev server (`pnpm run dev` in its `ui/`).

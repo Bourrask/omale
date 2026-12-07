@@ -1,3 +1,4 @@
+#![cfg(feature = "ui")]
 //! Needs the test Postgres on :5433.
 
 use omale::{DevAuthenticator, Host, Open};

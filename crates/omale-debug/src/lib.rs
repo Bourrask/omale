@@ -4,6 +4,9 @@
 //! DLQ), never domain tables. Depend on it from a dev binary only, so it
 //! cannot exist in production: it reads, injects and replays every tenant's
 //! events.
+//!
+//! The console page needs cargo feature `ui` (Node.js 22 + pnpm at build
+//! time); the JSON API under `/_debug/api/` works without it.
 
 mod assets;
 mod contracts;

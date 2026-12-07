@@ -1,8 +1,9 @@
 pg_container := "omale-pg"
 pg_url := "postgres://omale:omale@127.0.0.1:5433/postgres"
 
-# Full check: lint, then the whole test suite against a fresh DB.
-default: lint test test-ui
+# Full check: lint, then the whole test suite against a fresh DB, then the
+# UI side (needs Node 22 + pnpm).
+default: lint lint-ui test test-ui-crates test-ui
 
 # Start a throwaway Postgres on :5433 (idempotent).
 db-up:
@@ -33,12 +34,21 @@ db-sweep:
         "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" >/dev/null
     done
 
-# The whole suite (unit, integration, conformance, compile-fail). Ephemeral DB.
+# The whole Rust suite (unit, integration, conformance, compile-fail), with
+# default features, so no Node needed. Ephemeral DB.
 test: db-up
     #!/usr/bin/env bash
     set -euo pipefail
     export OMALE_TEST_DATABASE_URL="{{pg_url}}"
     cargo test --workspace
+    just db-sweep
+
+# The crates behind feature `ui` with their UIs built (needs Node 22 + pnpm).
+test-ui-crates: db-up
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export OMALE_TEST_DATABASE_URL="{{pg_url}}"
+    cargo test -p omale-shell -p omale-debug -p omale-ui-build --all-features
     just db-sweep
 
 # Just the guarantee suite: conformance tests, compile-fail, and the binaries
@@ -73,12 +83,18 @@ fmt:
 fmt-check:
     cargo fmt --all -- --check
 
-# Everything CI's lint job checks: formatting, clippy, file length.
+# Everything CI's rust job lints: formatting, clippy, file length. No Node.
 lint: fmt-check clippy file-length
 
+# Every feature but the UI builds (those need Node: clippy-ui), then the
+# default features a product builds with.
 clippy:
-    cargo clippy --workspace --all-targets --all-features -- -D warnings
+    cargo clippy --workspace --all-targets --features omale/otel,omale/nats,omale-conformance/nats -- -D warnings
     cargo clippy --workspace -- -D warnings
+
+# Clippy with every feature, the UI builds included (needs Node 22 + pnpm).
+clippy-ui:
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 file-length:
     tools/check-file-length
@@ -105,8 +121,9 @@ psql *args:
 test-ui:
     pnpm install --frozen-lockfile && pnpm test
 
-# Structural lint of the UI sources (eslint.config.js): complexity, size, arity, nesting.
-lint-ui:
+# Structural lint of the UI sources (eslint.config.js): complexity, size, arity,
+# nesting; then clippy with the UI features on.
+lint-ui: clippy-ui
     pnpm install --frozen-lockfile && pnpm lint
 
 # Helm chart recipes need helm, kubeconform, the helm-unittest plugin and kind.

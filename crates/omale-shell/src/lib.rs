@@ -7,6 +7,9 @@
 //! shell injects, and all of them share the shell's single React instance.
 //! A product replacing this shell keeps that contract through [`Bundle`]
 //! (serving) and `kit/` (`@omale/shell-kit`, build + runtime).
+//!
+//! Composing [`Shell`] needs cargo feature `ui` (Node.js 22 + pnpm at build
+//! time); everything else here builds without it.
 
 mod bundle;
 mod head;
