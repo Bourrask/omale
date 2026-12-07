@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 pub mod install;
 
-/// The `.pnpmfile.cjs` every repo compiling upstream UI sources carries byte
-/// for byte. It links `.deps/<name>` (named in the root package.json's
+/// The text a repo compiling upstream UI sources keeps as its root
+/// `.pnpmfile.cjs`. It links `.deps/<name>` (named in the root package.json's
 /// `uiUpstreams`) to the checkout cargo resolved for that upstream: a UI
 /// always compiles the upstream sources of the very version its Rust side
 /// links, and a lone clone needs nothing beyond cargo's own fetch.

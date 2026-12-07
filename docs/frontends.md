@@ -52,7 +52,12 @@ reruns when sources change. Node and pnpm are build requirements; no build
 output is committed. `omaleRemote` keeps React a bare import: a remote must
 never bundle React.
 
-## Writing a remote
+In `ui/`, `vite.config.ts` uses
+`omaleRemote({ module: "tasks", entries: { user: "src/user.tsx", operator: "src/operator.tsx" }, port: 5180 })`
+from `@omale/shell-kit/vite-remote`. The package's `build` script runs
+`omale-remote-build user operator`.
+
+## 3. Write a remote
 
 ```tsx
 // ui/src/user.tsx

@@ -1,5 +1,5 @@
-// Canonical copy: every repo compiling upstream UI sources carries this file
-// byte for byte, so edit it here in omale-ui-build and copy it out.
+// Consumers copy this file to their repo root as `.pnpmfile.cjs`
+// (omale's docs/frontends.md, "Using the kit from another repo").
 //
 // Points `<root>/.deps/<name>` at the checkout cargo uses for each upstream
 // named in package.json's `uiUpstreams`: the UI compiles exactly the
