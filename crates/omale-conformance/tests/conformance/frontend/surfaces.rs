@@ -512,6 +512,17 @@ async fn operator_listener_runs_the_same_auth_chain_and_gate() -> anyhow::Result
     Ok(())
 }
 
+/// Best effort: a listener still down after two seconds shows up as the
+/// request failing next.
+async fn wait_listening(target: std::net::SocketAddr) {
+    for _ in 0..100 {
+        if tokio::net::TcpStream::connect(target).await.is_ok() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
 async fn http_status(addr: std::net::SocketAddr, path: &str) -> anyhow::Result<u16> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut stream = tokio::net::TcpStream::connect(addr).await?;
@@ -563,12 +574,7 @@ async fn serve_binds_the_operator_surface_only_on_the_operator_address() -> anyh
             let app = host.build().await?;
             let task = omale::spawn(app.serve());
             for target in std::iter::once(addr).chain(operator) {
-                for _ in 0..100 {
-                    if tokio::net::TcpStream::connect(target).await.is_ok() {
-                        break;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                }
+                wait_listening(target).await;
             }
             anyhow::Ok((addr, task))
         }

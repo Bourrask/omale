@@ -55,14 +55,7 @@ pub(super) async fn publisher(
     if let Some(url) = host.nats_url.as_ref().filter(|_| !host.op_mode) {
         let transport = crate::events::nats::NatsTransport::connect(url, &host.nats_prefix).await?;
         transport.ensure_stream().await?;
-        crate::events::nats::spawn_consumers(
-            transport.context(),
-            host.nats_prefix.clone(),
-            selection.slice_identity(),
-            bus.subs.keys().cloned().collect(),
-            bus.clone(),
-            host_pool.clone(),
-        );
+        transport.spawn_consumers(&selection.slice_identity(), bus, host_pool);
         return Ok(Arc::new(transport));
     }
     Ok(Arc::new(BusPublisher {
@@ -83,6 +76,14 @@ pub(super) fn instance_holder() -> String {
     format!("{name}-{}", &uuid::Uuid::new_v4().simple().to_string()[..8])
 }
 
+/// What every module's relay task shares on this instance.
+pub(super) struct FleetDeps<'a> {
+    pub(super) host_pool: &'a PgPool,
+    pub(super) publisher: &'a Arc<dyn Publisher>,
+    pub(super) holder: &'a str,
+    pub(super) metrics: &'a HostMetrics,
+}
+
 /// One lease and one relay task per module on every serving instance; next to
 /// a live leader a booting instance stands by. Without relay tasks (the test
 /// host) every lease is still taken (fencing epochs are real) but left
@@ -91,10 +92,7 @@ pub(super) fn instance_holder() -> String {
 pub(super) async fn relay_fleet(
     host: &Host<Gated>,
     relays: Vec<ModuleRelay>,
-    host_pool: &PgPool,
-    publisher: &Arc<dyn Publisher>,
-    holder: &str,
-    metrics: &HostMetrics,
+    deps: FleetDeps<'_>,
 ) -> anyhow::Result<(Vec<RelayLease>, RelayFleet)> {
     let relay_fleet = RelayFleet::default();
     let mut leased = Vec::with_capacity(relays.len());
@@ -102,28 +100,10 @@ pub(super) async fn relay_fleet(
         return Ok((leased, relay_fleet));
     }
     for ModuleRelay { module, schema } in relays {
-        let epoch = if host.spawn_relays {
-            let epoch = try_acquire_lease(host_pool, module, holder, host.relay_lease.ttl).await?;
-            if epoch.is_none() {
-                tracing::info!(module, "relay lease held elsewhere: standing by");
-            }
-            spawn_relay(
-                &relay_fleet,
-                RelayTask {
-                    host_pool: host_pool.clone(),
-                    publisher: publisher.clone(),
-                    module,
-                    schema: schema.clone(),
-                    holder: holder.to_string(),
-                    timing: host.relay_lease,
-                    source: host.relay_source,
-                    metrics: metrics.clone(),
-                },
-                epoch,
-            );
-            epoch.unwrap_or(0)
+        let epoch = if host.spawn.relays {
+            spawn_leased_relay(host, &relay_fleet, &deps, module, &schema).await?
         } else {
-            take_lease_unrelayed(host_pool, module, holder).await?
+            take_lease_unrelayed(deps.host_pool, module, deps.holder).await?
         };
         leased.push(RelayLease {
             module,
@@ -132,4 +112,35 @@ pub(super) async fn relay_fleet(
         });
     }
     Ok((leased, relay_fleet))
+}
+
+/// The relay task starts even without the lease, ready to take over once
+/// the live leader's lease expires.
+async fn spawn_leased_relay(
+    host: &Host<Gated>,
+    relay_fleet: &RelayFleet,
+    deps: &FleetDeps<'_>,
+    module: &'static str,
+    schema: &str,
+) -> anyhow::Result<i64> {
+    let epoch =
+        try_acquire_lease(deps.host_pool, module, deps.holder, host.relay_lease.ttl).await?;
+    if epoch.is_none() {
+        tracing::info!(module, "relay lease held elsewhere: standing by");
+    }
+    spawn_relay(
+        relay_fleet,
+        RelayTask {
+            host_pool: deps.host_pool.clone(),
+            publisher: deps.publisher.clone(),
+            module,
+            schema: schema.to_string(),
+            holder: deps.holder.to_string(),
+            timing: host.relay_lease,
+            source: host.relay_source,
+            metrics: deps.metrics.clone(),
+        },
+        epoch,
+    );
+    Ok(epoch.unwrap_or(0))
 }

@@ -18,18 +18,11 @@ function upstreams(root) {
   return pkg.uiUpstreams ?? {};
 }
 
-// The OMALE_UI_BUILD_DIR hint keeps a UI built inside a cargo git checkout
-// from re-resolving that checkout's workspace.
-function crateDirs(root, crates) {
-  const dirs = new Map();
-  const hint = process.env.OMALE_UI_BUILD_DIR;
-  if (hint) dirs.set("omale-ui-build", hint);
-  if (crates.every((c) => dirs.has(c))) return dirs;
-  const cargo = process.env.CARGO || "cargo";
-  // Under a build script the outer cargo's jobserver fds are not inherited,
-  // and its target's flags and wrappers (a cross build's linker flags in
-  // CARGO_ENCODED_RUSTFLAGS) would make this host-side cargo's rustc probe
-  // fail: metadata compiles nothing, so it runs with none of them.
+// Under a build script the outer cargo's jobserver fds are not inherited,
+// and its target's flags and wrappers (a cross build's linker flags in
+// CARGO_ENCODED_RUSTFLAGS) would make this host-side cargo's rustc probe
+// fail: metadata compiles nothing and runs with none of them.
+function metadataEnv() {
   const env = { ...process.env };
   for (const k of Object.keys(env)) {
     if (
@@ -40,9 +33,20 @@ function crateDirs(root, crates) {
     )
       delete env[k];
   }
+  return env;
+}
+
+// The OMALE_UI_BUILD_DIR hint keeps a UI built inside a cargo git checkout
+// from re-resolving that checkout's workspace.
+function crateDirs(root, crates) {
+  const dirs = new Map();
+  const hint = process.env.OMALE_UI_BUILD_DIR;
+  if (hint) dirs.set("omale-ui-build", hint);
+  if (crates.every((c) => dirs.has(c))) return dirs;
+  const cargo = process.env.CARGO || "cargo";
   const out = execFileSync(cargo, ["metadata", "--format-version", "1"], {
     cwd: root,
-    env,
+    env: metadataEnv(),
     encoding: "utf8",
     maxBuffer: 1 << 30,
     stdio: ["ignore", "pipe", "inherit"],
@@ -86,7 +90,9 @@ function link(root) {
     let current = null;
     try {
       current = fs.readlinkSync(at);
-    } catch {}
+    } catch {
+      // Not a link yet.
+    }
     if (current === target) continue;
     const tmp = `${at}.${process.pid}.tmp`;
     fs.rmSync(tmp, { force: true });

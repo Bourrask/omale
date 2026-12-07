@@ -37,7 +37,6 @@ fn registry_extract(
 /// install.
 pub(crate) fn unpack_archive(bytes: &[u8], out: &Path) -> anyhow::Result<()> {
     use anyhow::Context as _;
-    use std::path::Component;
 
     if out.exists() {
         return Ok(());
@@ -47,78 +46,7 @@ pub(crate) fn unpack_archive(bytes: &[u8], out: &Path) -> anyhow::Result<()> {
         .with_context(|| format!("no parent directory for {}", out.display()))?;
     std::fs::create_dir_all(parent)?;
     let staging = parent.join(format!(".unpack-{}", uuid::Uuid::new_v4().simple()));
-    let inner = |path: &Path| -> anyhow::Result<PathBuf> {
-        let mut components = path.components();
-        components.next();
-        let rest: PathBuf = components.collect();
-        anyhow::ensure!(
-            rest.components().all(|c| matches!(c, Component::Normal(_))),
-            "archive entry {} leaves the install directory",
-            path.display()
-        );
-        Ok(rest)
-    };
-    let unpack = || -> anyhow::Result<()> {
-        std::fs::create_dir_all(&staging)?;
-        let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
-        archive.set_preserve_permissions(true);
-        let (mut hard, mut soft) = (Vec::new(), Vec::new());
-        for entry in archive.entries()? {
-            let mut entry = entry?;
-            let path = entry.path()?.into_owned();
-            let rest = inner(&path)?;
-            if rest.as_os_str().is_empty() {
-                continue;
-            }
-            let dst = staging.join(&rest);
-            let kind = entry.header().entry_type();
-            if kind.is_dir() {
-                std::fs::create_dir_all(&dst)?;
-            } else if kind.is_file() {
-                if let Some(dir) = dst.parent() {
-                    std::fs::create_dir_all(dir)?;
-                }
-                entry
-                    .unpack(&dst)
-                    .with_context(|| format!("unpacking {}", path.display()))?;
-            } else if kind.is_hard_link() || kind.is_symlink() {
-                let target = entry
-                    .link_name()?
-                    .with_context(|| format!("link {} has no target", path.display()))?
-                    .into_owned();
-                if kind.is_hard_link() {
-                    hard.push((dst, staging.join(inner(&target)?)));
-                } else {
-                    soft.push((dst, target));
-                }
-            }
-        }
-        for (dst, src) in hard {
-            if let Some(dir) = dst.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            if std::fs::hard_link(&src, &dst).is_err() {
-                std::fs::copy(&src, &dst)
-                    .with_context(|| format!("linking {} to {}", dst.display(), src.display()))?;
-            }
-        }
-        for (dst, target) in soft {
-            if let Some(dir) = dst.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(&target, &dst)?;
-            #[cfg(not(unix))]
-            {
-                let src = dst.parent().unwrap_or(&staging).join(&target);
-                if src.is_file() {
-                    std::fs::copy(&src, &dst)?;
-                }
-            }
-        }
-        Ok(())
-    };
-    let unpacked = unpack();
+    let unpacked = unpack_into(bytes, &staging);
     let result = unpacked.and_then(|()| {
         match std::fs::rename(&staging, out) {
             // Another process installed it first.
@@ -130,6 +58,121 @@ pub(crate) fn unpack_archive(bytes: &[u8], out: &Path) -> anyhow::Result<()> {
         let _ = std::fs::remove_dir_all(&staging);
     }
     result.with_context(|| format!("unpacking postgres into {}", out.display()))
+}
+
+/// Links found while extracting, made only once every file is out.
+#[derive(Default)]
+struct Links {
+    hard: Vec<(PathBuf, PathBuf)>,
+    soft: Vec<(PathBuf, PathBuf)>,
+}
+
+fn unpack_into(bytes: &[u8], staging: &Path) -> anyhow::Result<()> {
+    std::fs::create_dir_all(staging)?;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
+    archive.set_preserve_permissions(true);
+    let mut links = Links::default();
+    for entry in archive.entries()? {
+        extract_entry(&mut entry?, staging, &mut links)?;
+    }
+    make_hard_links(links.hard)?;
+    make_soft_links(links.soft, staging)
+}
+
+/// Strips the release's top-level directory, refusing anything that would
+/// land outside the install.
+fn inside_install(path: &Path) -> anyhow::Result<PathBuf> {
+    use std::path::Component;
+
+    let mut components = path.components();
+    components.next();
+    let rest: PathBuf = components.collect();
+    anyhow::ensure!(
+        rest.components().all(|c| matches!(c, Component::Normal(_))),
+        "archive entry {} leaves the install directory",
+        path.display()
+    );
+    Ok(rest)
+}
+
+fn extract_entry<R: std::io::Read>(
+    entry: &mut tar::Entry<'_, R>,
+    staging: &Path,
+    links: &mut Links,
+) -> anyhow::Result<()> {
+    use anyhow::Context as _;
+
+    let path = entry.path()?.into_owned();
+    let rest = inside_install(&path)?;
+    if rest.as_os_str().is_empty() {
+        return Ok(());
+    }
+    let dst = staging.join(&rest);
+    let kind = entry.header().entry_type();
+    if kind.is_dir() {
+        std::fs::create_dir_all(&dst)?;
+    } else if kind.is_file() {
+        create_parent(&dst)?;
+        entry
+            .unpack(&dst)
+            .with_context(|| format!("unpacking {}", path.display()))?;
+    } else if kind.is_hard_link() || kind.is_symlink() {
+        let target = entry
+            .link_name()?
+            .with_context(|| format!("link {} has no target", path.display()))?
+            .into_owned();
+        if kind.is_hard_link() {
+            links
+                .hard
+                .push((dst, staging.join(inside_install(&target)?)));
+        } else {
+            links.soft.push((dst, target));
+        }
+    }
+    Ok(())
+}
+
+fn create_parent(path: &Path) -> std::io::Result<()> {
+    match path.parent() {
+        Some(dir) => std::fs::create_dir_all(dir),
+        None => Ok(()),
+    }
+}
+
+fn make_hard_links(hard: Vec<(PathBuf, PathBuf)>) -> anyhow::Result<()> {
+    use anyhow::Context as _;
+
+    for (dst, src) in hard {
+        create_parent(&dst)?;
+        if std::fs::hard_link(&src, &dst).is_err() {
+            std::fs::copy(&src, &dst)
+                .with_context(|| format!("linking {} to {}", dst.display(), src.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn make_soft_links(soft: Vec<(PathBuf, PathBuf)>, staging: &Path) -> anyhow::Result<()> {
+    for (dst, target) in soft {
+        create_parent(&dst)?;
+        soft_link(&target, &dst, staging)?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn soft_link(target: &Path, dst: &Path, _staging: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, dst)
+}
+
+/// Without symlinks, a copy of a file target is the closest stand-in.
+#[cfg(not(unix))]
+fn soft_link(target: &Path, dst: &Path, staging: &Path) -> std::io::Result<()> {
+    let src = dst.parent().unwrap_or(staging).join(target);
+    if src.is_file() {
+        std::fs::copy(&src, dst)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

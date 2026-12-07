@@ -184,66 +184,12 @@ impl ManifestState {
         extensions: &http::Extensions,
         org: &OrgContext,
     ) -> anyhow::Result<ManifestDoc> {
-        async fn state(
-            gate: Option<&RequiresState>,
-            extensions: &http::Extensions,
-            org: &OrgContext,
-        ) -> anyhow::Result<UiState> {
-            let Some(st) = gate else {
-                return Ok(UiState::Enabled);
-            };
-            match gate_decision(st, extensions, &http::Method::GET, org).await {
-                Ok(()) => Ok(UiState::Enabled),
-                Err(GateError::Refused(_)) => Ok(UiState::Locked),
-                Err(GateError::Lookup(err)) => Err(err),
-            }
-        }
+        let gates = Gates { extensions, org };
         let mut modules = Vec::with_capacity(self.modules.len());
         for m in &self.modules {
             let ui = match &m.ui {
                 None => None,
-                Some(slot) => {
-                    let module_state = state(slot.gate.as_ref(), extensions, org).await?;
-                    // An item is locked when its module is, else by its own gate.
-                    // A child is locked when its parent is, else by its own gate.
-                    let mut entries = Vec::with_capacity(slot.nav.len());
-                    for s in &slot.nav {
-                        let mut n = s.nav.clone();
-                        n.state = match module_state {
-                            UiState::Locked => UiState::Locked,
-                            UiState::Enabled => state(s.gate.as_ref(), extensions, org).await?,
-                        };
-                        for (c, child_gate) in &s.children {
-                            let mut c = c.clone();
-                            c.state = match n.state {
-                                UiState::Locked => UiState::Locked,
-                                UiState::Enabled => {
-                                    state(child_gate.as_ref(), extensions, org).await?
-                                }
-                            };
-                            n.children.push(c);
-                        }
-                        entries.push(n);
-                    }
-                    let mut widgets = Vec::with_capacity(slot.widgets.len());
-                    for (w, widget_gate) in &slot.widgets {
-                        let mut w = w.clone();
-                        w.state = match module_state {
-                            UiState::Locked => UiState::Locked,
-                            UiState::Enabled => {
-                                state(widget_gate.as_ref(), extensions, org).await?
-                            }
-                        };
-                        widgets.push(w);
-                    }
-                    Some(ManifestUi {
-                        entry: slot.entry.clone(),
-                        nav: entries,
-                        state: module_state,
-                        widgets,
-                        boot: slot.boot,
-                    })
-                }
+                Some(slot) => Some(gates.ui(slot).await?),
             };
             modules.push(ManifestModule {
                 id: m.id.to_string(),
@@ -256,5 +202,69 @@ impl ManifestState {
             shared: self.shared.clone(),
             modules,
         })
+    }
+}
+
+/// One request's view of the gates.
+struct Gates<'a> {
+    extensions: &'a http::Extensions,
+    org: &'a OrgContext,
+}
+
+impl Gates<'_> {
+    async fn state(&self, gate: Option<&RequiresState>) -> anyhow::Result<UiState> {
+        let Some(st) = gate else {
+            return Ok(UiState::Enabled);
+        };
+        match gate_decision(st, self.extensions, &http::Method::GET, self.org).await {
+            Ok(()) => Ok(UiState::Enabled),
+            Err(GateError::Refused(_)) => Ok(UiState::Locked),
+            Err(GateError::Lookup(err)) => Err(err),
+        }
+    }
+
+    /// Locked when the parent is, else by its own gate.
+    async fn under(
+        &self,
+        parent: UiState,
+        gate: Option<&RequiresState>,
+    ) -> anyhow::Result<UiState> {
+        match parent {
+            UiState::Locked => Ok(UiState::Locked),
+            UiState::Enabled => self.state(gate).await,
+        }
+    }
+
+    async fn ui(&self, slot: &SlotUi) -> anyhow::Result<ManifestUi> {
+        let module_state = self.state(slot.gate.as_ref()).await?;
+        let mut entries = Vec::with_capacity(slot.nav.len());
+        for s in &slot.nav {
+            entries.push(self.nav_entry(s, module_state).await?);
+        }
+        let mut widgets = Vec::with_capacity(slot.widgets.len());
+        for (w, widget_gate) in &slot.widgets {
+            let mut w = w.clone();
+            w.state = self.under(module_state, widget_gate.as_ref()).await?;
+            widgets.push(w);
+        }
+        Ok(ManifestUi {
+            entry: slot.entry.clone(),
+            nav: entries,
+            state: module_state,
+            widgets,
+            boot: slot.boot,
+        })
+    }
+
+    /// An item is locked when its module is, a child when its parent is.
+    async fn nav_entry(&self, s: &NavSlot, module_state: UiState) -> anyhow::Result<ManifestNav> {
+        let mut n = s.nav.clone();
+        n.state = self.under(module_state, s.gate.as_ref()).await?;
+        for (c, child_gate) in &s.children {
+            let mut c = c.clone();
+            c.state = self.under(n.state, child_gate.as_ref()).await?;
+            n.children.push(c);
+        }
+        Ok(n)
     }
 }

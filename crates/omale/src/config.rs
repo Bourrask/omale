@@ -75,19 +75,34 @@ impl ConfigDoc {
 pub(crate) fn resolve(src: Sources<'_>, registered: &[&'static str]) -> anyhow::Result<Resolved> {
     let mut modules: Vec<&'static str> = registered.to_vec();
     modules.push(HOST_SECTION);
-    let modules = modules.as_slice();
-    let mut sections: HashMap<&'static str, Value> = HashMap::new();
-    let mut declared: Vec<RawDeclared> = Vec::new();
-
-    for (module, value) in src.code {
-        if !modules.contains(module) {
-            anyhow::bail!("config_value for unknown module '{module}'");
-        }
-        let mut value = value.clone();
-        take_declared(&mut declared, module, &mut value, "code", None, None);
-        merge_into(&mut sections, module, value);
+    let mut acc = Accumulator {
+        modules: &modules,
+        sections: HashMap::new(),
+        declared: Vec::new(),
+    };
+    acc.apply_code(src.code)?;
+    for doc in collect_docs(&src)? {
+        acc.apply_doc(doc)?;
     }
+    acc.apply_env()?;
 
+    let Accumulator {
+        mut sections,
+        declared,
+        ..
+    } = acc;
+    let host = section_into(HOST_SECTION, sections.remove(HOST_SECTION))?;
+    let declared = overlay_layers(declared);
+    Ok(Resolved {
+        sections,
+        declared,
+        host,
+    })
+}
+
+/// The file, then each directory's `*.toml` in name order, then inline text:
+/// later documents override earlier ones.
+fn collect_docs(src: &Sources<'_>) -> anyhow::Result<Vec<ConfigDoc>> {
     let mut docs: Vec<ConfigDoc> = Vec::new();
     if let Some(path) = src.file {
         docs.push(ConfigDoc::read(path, None)?);
@@ -111,49 +126,80 @@ pub(crate) fn resolve(src: Sources<'_>, registered: &[&'static str]) -> anyhow::
             layer: None,
         });
     }
-    for ConfigDoc {
-        origin,
-        dir,
-        text,
-        layer,
-    } in docs
-    {
+    Ok(docs)
+}
+
+/// Sections and declared resources gathered layer by layer.
+struct Accumulator<'m> {
+    modules: &'m [&'static str],
+    sections: HashMap<&'static str, Value>,
+    declared: Vec<RawDeclared>,
+}
+
+impl Accumulator<'_> {
+    fn apply_code(&mut self, code: &[(&'static str, Value)]) -> anyhow::Result<()> {
+        for (module, value) in code {
+            if !self.modules.contains(module) {
+                anyhow::bail!("config_value for unknown module '{module}'");
+            }
+            let mut value = value.clone();
+            self.declared
+                .extend(take_declared(module, &mut value, "code", None, None));
+            merge_into(&mut self.sections, module, value);
+        }
+        Ok(())
+    }
+
+    fn apply_doc(&mut self, doc: ConfigDoc) -> anyhow::Result<()> {
+        let ConfigDoc {
+            origin,
+            dir,
+            text,
+            layer,
+        } = doc;
         let table: toml::Table =
             toml::from_str(&text).map_err(|e| anyhow::anyhow!("{origin}: {e}"))?;
         for (key, value) in table {
-            let Some(module) = modules.iter().find(|m| **m == key) else {
+            let Some(module) = self.modules.iter().find(|m| **m == key) else {
                 tracing::warn!(section = %key, "config section matches no module in this profile");
-                continue;
+                return Ok(());
             };
             let mut json = serde_json::to_value(value)?;
             if !json.is_object() {
                 anyhow::bail!("{origin}: [{key}] must be a table");
             }
-            take_declared(
-                &mut declared,
+            self.declared.extend(take_declared(
                 module,
                 &mut json,
                 &origin,
                 dir.clone(),
                 layer,
-            );
-            merge_into(&mut sections, module, json);
+            ));
+            merge_into(&mut self.sections, module, json);
         }
+        Ok(())
     }
 
-    for (key, raw) in std::env::vars() {
-        let Some(rest) = key.strip_prefix(ENV_PREFIX) else {
-            continue;
-        };
+    fn apply_env(&mut self) -> anyhow::Result<()> {
+        for (key, raw) in std::env::vars() {
+            if let Some(rest) = key.strip_prefix(ENV_PREFIX) {
+                self.apply_env_var(&key, rest, raw)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `rest` is `key` without the prefix: `<MODULE>__<KEY>[__<KEY>...]`.
+    fn apply_env_var(&mut self, key: &str, rest: &str, raw: String) -> anyhow::Result<()> {
         let Some((module_seg, path)) = rest.split_once("__") else {
             tracing::warn!(var = %key, "config env var without a __KEY part; ignored");
-            continue;
+            return Ok(());
         };
-        let Some(module) = modules.iter().find(|m| env_segment(m) == module_seg) else {
+        let Some(module) = self.modules.iter().find(|m| env_segment(m) == module_seg) else {
             // Env is process-global; a var may target a module of another
             // profile sharing the environment.
             tracing::warn!(var = %key, "config env var matches no module in this profile");
-            continue;
+            return Ok(());
         };
         let segs: Vec<&str> = path.split("__").collect();
         anyhow::ensure!(
@@ -166,16 +212,9 @@ pub(crate) fn resolve(src: Sources<'_>, registered: &[&'static str]) -> anyhow::
             .ok()
             .filter(|v| !v.is_object() && !v.is_array())
             .unwrap_or(Value::String(raw));
-        merge_into(&mut sections, module, nest_under(&segs, leaf));
+        merge_into(&mut self.sections, module, nest_under(&segs, leaf));
+        Ok(())
     }
-
-    let host = section_into(HOST_SECTION, sections.remove(HOST_SECTION))?;
-    let declared = overlay_layers(declared);
-    Ok(Resolved {
-        sections,
-        declared,
-        host,
-    })
 }
 
 /// `["a", "b"]`, `v` → `{"a": {"b": v}}`, keys lowercased.
@@ -189,25 +228,44 @@ fn nest_under(path: &[&str], leaf: Value) -> Value {
 /// Resources are kept per source, never deep-merged: a key declared twice
 /// is caught naming both files.
 fn take_declared(
-    out: &mut Vec<RawDeclared>,
     module: &'static str,
     section: &mut Value,
     origin: &str,
     dir: Option<PathBuf>,
     layer: Option<usize>,
-) {
+) -> Option<RawDeclared> {
     if module == HOST_SECTION {
-        return;
+        return None;
     }
-    if let Some(value) = section.as_object_mut().and_then(|o| o.remove(DECLARED_KEY)) {
-        out.push(RawDeclared {
-            module,
-            origin: origin.to_string(),
-            dir,
-            layer,
-            value,
-        });
-    }
+    let value = section.as_object_mut()?.remove(DECLARED_KEY)?;
+    Some(RawDeclared {
+        module,
+        origin: origin.to_string(),
+        dir,
+        layer,
+        value,
+    })
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct ResourceKey {
+    module: &'static str,
+    kind: String,
+    key: String,
+}
+
+/// The doc holding a resource and the last layer declaring it.
+#[derive(Clone, Copy)]
+struct Holder {
+    doc: usize,
+    layer: usize,
+}
+
+/// A resource of the current doc to merge into the earlier `doc`.
+struct Amend {
+    kind: String,
+    key: String,
+    doc: usize,
 }
 
 /// Config directories are layers, like settings: a resource a later directory
@@ -215,93 +273,94 @@ fn take_declared(
 /// twice within one layer is left as is for `declared::assemble` to fail the
 /// boot naming both files.
 fn overlay_layers(mut docs: Vec<RawDeclared>) -> Vec<RawDeclared> {
-    #[derive(PartialEq, Eq, Hash)]
-    struct ResourceKey {
-        module: &'static str,
-        kind: String,
-        key: String,
-    }
-    /// The doc holding a resource and the last layer declaring it.
-    #[derive(Clone, Copy)]
-    struct Holder {
-        doc: usize,
-        layer: usize,
-    }
-    /// A resource of the current doc to merge into the earlier `doc`.
-    struct Amend {
-        kind: String,
-        key: String,
-        doc: usize,
-    }
     let mut seen: HashMap<ResourceKey, Holder> = HashMap::new();
-    let n = docs.len();
-    for i in 0..n {
+    for i in 0..docs.len() {
         let Some(layer) = docs[i].layer else {
             continue;
         };
-        let module = docs[i].module;
-        let mut amend: Vec<Amend> = Vec::new();
-        if let Value::Object(kinds) = &docs[i].value {
-            for (kind, entries) in kinds {
-                let Value::Object(entries) = entries else {
-                    continue;
-                };
-                for (key, spec) in entries {
-                    // Scalars on a kind table are its options, not resources.
-                    if !spec.is_object() {
-                        continue;
-                    }
-                    let id = ResourceKey {
-                        module,
-                        kind: kind.clone(),
-                        key: key.clone(),
-                    };
-                    match seen.get(&id) {
-                        Some(held) if held.layer < layer => amend.push(Amend {
-                            kind: kind.clone(),
-                            key: key.clone(),
-                            doc: held.doc,
-                        }),
-                        Some(_) => {}
-                        None => {
-                            seen.insert(id, Holder { doc: i, layer });
-                        }
-                    }
-                }
-            }
-        }
-        for Amend { kind, key, doc: j } in amend {
-            let take = |v: &mut Value| {
-                v.get_mut(&kind)
-                    .and_then(Value::as_object_mut)
-                    .and_then(|e| e.remove(&key))
-            };
-            let (Some(later), Some(mut merged)) =
-                (take(&mut docs[i].value), take(&mut docs[j].value))
-            else {
-                continue;
-            };
-            deep_merge(&mut merged, later);
-            let origin = format!("{}, overlaid by {}", docs[j].origin, docs[i].origin);
-            let mut value = serde_json::Map::new();
-            value.insert(kind.clone(), serde_json::json!({ key.clone(): merged }));
-            seen.insert(
-                ResourceKey { module, kind, key },
-                Holder {
-                    doc: docs.len(),
-                    layer,
-                },
-            );
-            docs.push(RawDeclared {
-                module,
-                origin,
-                dir: docs[j].dir.clone(),
-                layer: Some(layer),
-                value: Value::Object(value),
-            });
+        for amend in amendments(&docs[i], i, layer, &mut seen) {
+            overlay(&mut docs, i, amend, &mut seen);
         }
     }
     docs
+}
+
+/// Records the resources `doc` declares first and returns those an earlier
+/// layer already declared.
+fn amendments(
+    doc: &RawDeclared,
+    i: usize,
+    layer: usize,
+    seen: &mut HashMap<ResourceKey, Holder>,
+) -> Vec<Amend> {
+    let mut amend: Vec<Amend> = Vec::new();
+    let Value::Object(kinds) = &doc.value else {
+        return amend;
+    };
+    for (kind, entries) in kinds {
+        let Value::Object(entries) = entries else {
+            continue;
+        };
+        // Scalars on a kind table are its options, not resources.
+        for (key, _) in entries.iter().filter(|(_, spec)| spec.is_object()) {
+            let id = ResourceKey {
+                module: doc.module,
+                kind: kind.clone(),
+                key: key.clone(),
+            };
+            match seen.get(&id) {
+                Some(held) if held.layer < layer => amend.push(Amend {
+                    kind: kind.clone(),
+                    key: key.clone(),
+                    doc: held.doc,
+                }),
+                Some(_) => {}
+                None => {
+                    seen.insert(id, Holder { doc: i, layer });
+                }
+            }
+        }
+    }
+    amend
+}
+
+/// Moves the resource out of both docs into a new merged doc appended at the
+/// end, which later layers then overlay in turn.
+fn overlay(
+    docs: &mut Vec<RawDeclared>,
+    i: usize,
+    Amend { kind, key, doc: j }: Amend,
+    seen: &mut HashMap<ResourceKey, Holder>,
+) {
+    let take = |v: &mut Value| {
+        v.get_mut(&kind)
+            .and_then(Value::as_object_mut)
+            .and_then(|e| e.remove(&key))
+    };
+    let (Some(later), Some(mut merged)) = (take(&mut docs[i].value), take(&mut docs[j].value))
+    else {
+        return;
+    };
+    deep_merge(&mut merged, later);
+    let module = docs[i].module;
+    let layer = docs[i].layer.unwrap_or_default();
+    let origin = format!("{}, overlaid by {}", docs[j].origin, docs[i].origin);
+    let mut value = serde_json::Map::new();
+    value.insert(kind.clone(), serde_json::json!({ key.clone(): merged }));
+    seen.insert(
+        ResourceKey { module, kind, key },
+        Holder {
+            doc: docs.len(),
+            layer,
+        },
+    );
+    docs.push(RawDeclared {
+        module,
+        origin,
+        dir: docs[j].dir.clone(),
+        layer: Some(layer),
+        value: Value::Object(value),
+    });
 }
 
 fn env_segment(module: &str) -> String {

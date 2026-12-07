@@ -7,8 +7,8 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::desired::{ModuleDesired, Resource};
-use super::reconcile::{Mode, Run};
+use super::desired::Resource;
+use super::reconcile::{Run, RunInput};
 use super::refs::valid_kind_name;
 use super::{managed_keys, DeclaredKind, Kind, KindCx, PrepareCx, Ref};
 use crate::module::{Module, ModuleCtx, ModuleRuntime, ModuleTx};
@@ -183,10 +183,7 @@ pub(crate) trait ErasedKinds: Send + Sync {
     fn run<'a>(
         &'a self,
         rt: Arc<ModuleRuntime>,
-        desired: &'a ModuleDesired,
-        mode: Mode,
-        product: &'a HashSet<String>,
-        generation: Option<i64>,
+        input: RunInput<'a>,
     ) -> BoxFut<'a, anyhow::Result<Run>>;
     fn export<'a>(
         &'a self,
@@ -296,12 +293,9 @@ impl<M: Module> ErasedKinds for TypedKinds<M> {
     fn run<'a>(
         &'a self,
         rt: Arc<ModuleRuntime>,
-        desired: &'a ModuleDesired,
-        mode: Mode,
-        product: &'a HashSet<String>,
-        generation: Option<i64>,
+        input: RunInput<'a>,
     ) -> BoxFut<'a, anyhow::Result<Run>> {
-        Box::pin(self.run_typed(rt, desired, mode, product, generation))
+        Box::pin(self.run_typed(rt, input))
     }
 
     fn export<'a>(
@@ -311,28 +305,39 @@ impl<M: Module> ErasedKinds for TypedKinds<M> {
         include_managed: bool,
         product: &'a HashSet<String>,
     ) -> BoxFut<'a, anyhow::Result<Vec<SpecRow>>> {
-        Box::pin(async move {
-            let mc = ModuleCtx::<M>::__from_runtime(rt);
-            let cx = KindCx { mc: &mc, product };
-            let mut tx = mc.tx().await?;
-            let mut out = Vec::new();
-            for k in &self.kinds {
-                if kind.is_some_and(|want| want != k.name()) {
-                    continue;
-                }
-                let managed = managed_keys(&mut tx, k.name()).await?;
-                for (key, spec) in k.read(&cx, &mut tx).await? {
-                    if include_managed || !managed.contains(&key) {
-                        out.push(SpecRow {
-                            kind: k.name(),
-                            key,
-                            spec,
-                        });
-                    }
-                }
-            }
-            tx.rollback().await?;
-            Ok(out)
-        })
+        Box::pin(self.export_typed(rt, kind, include_managed, product))
+    }
+}
+
+impl<M: Module> TypedKinds<M> {
+    async fn export_typed(
+        &self,
+        rt: Arc<ModuleRuntime>,
+        kind: Option<&str>,
+        include_managed: bool,
+        product: &HashSet<String>,
+    ) -> anyhow::Result<Vec<SpecRow>> {
+        let mc = ModuleCtx::<M>::__from_runtime(rt);
+        let cx = KindCx { mc: &mc, product };
+        let mut tx = mc.tx().await?;
+        let mut out = Vec::new();
+        for k in self
+            .kinds
+            .iter()
+            .filter(|k| kind.is_none_or(|want| want == k.name()))
+        {
+            let managed = managed_keys(&mut tx, k.name()).await?;
+            let rows = k.read(&cx, &mut tx).await?.into_iter();
+            out.extend(
+                rows.filter(|(key, _)| include_managed || !managed.contains(key))
+                    .map(|(key, spec)| SpecRow {
+                        kind: k.name(),
+                        key,
+                        spec,
+                    }),
+            );
+        }
+        tx.rollback().await?;
+        Ok(out)
     }
 }

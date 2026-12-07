@@ -147,71 +147,90 @@ pub(super) fn contract_graph(
         for subject in &m.produces {
             producer_of.insert(subject, m.name);
         }
-        contracts.push(ContractSummary {
-            module: m.name.to_string(),
-            produces: m.produces.iter().map(|s| s.to_string()).collect(),
-            produces_schemas: m
-                .produces_schemas
-                .iter()
-                .map(|(s, sch)| (s.to_string(), sch.clone()))
-                .collect(),
-            consumes: m
-                .consumer_meta
-                .iter()
-                .filter(|c| !c.replica)
-                .map(|c| c.subject.to_string())
-                .collect(),
-            replicates: m
-                .consumer_meta
-                .iter()
-                .filter(|c| c.replica)
-                .map(|c| c.subject.to_string())
-                .collect(),
-            unwired: unwired_of(m, wiring),
-        });
+        contracts.push(contract_summary(m, wiring));
     }
-    let mut external_subjects: HashSet<String> = HashSet::new();
-    for (_, subjects) in &host.externals {
-        external_subjects.extend(subjects.iter().cloned());
-    }
+    let external_subjects: HashSet<&str> = host
+        .externals
+        .iter()
+        .flat_map(|(_, subjects)| subjects.iter().map(String::as_str))
+        .collect();
+    let edges = RequiredEdges {
+        host,
+        selection,
+        produced: &produced,
+        external_subjects: &external_subjects,
+        producer_of: &producer_of,
+    };
     for m in &host.modules {
-        for c in &m.consumer_meta {
-            let subject = c.subject;
-            if c.necessity == Necessity::Required
-                && !produced.contains(subject)
-                && !external_subjects.contains(subject)
-            {
-                anyhow::bail!(
-                    "module '{}' requires '{}' but nothing in this profile produces it \
-                     (declare a producer module or .external(...))",
-                    m.name,
-                    subject
-                );
-            }
-            // The in-process bus cannot reach a module running in another
-            // instance. An optional consumer already tolerates a missing
-            // producer, so only required edges need the wire.
-            if c.necessity == Necessity::Required && selection.is_enabled(m.name) {
-                if let Some(producer) = producer_of.get(subject) {
-                    if !selection.is_enabled(producer) && host.nats_url.is_none() {
-                        anyhow::bail!(
-                            "module '{}' consumes '{}' produced by '{}', which is not in \
-                             this instance's module selection — cross-instance delivery \
-                             needs the event plane over NATS (feature \"nats\", \
-                             Host::nats(...))",
-                            m.name,
-                            subject,
-                            producer
-                        );
-                    }
-                }
-            }
+        for c in m
+            .consumer_meta
+            .iter()
+            .filter(|c| c.necessity == Necessity::Required)
+        {
+            edges.check(m.name, c.subject)?;
         }
     }
     Ok(ContractGraph {
         contracts,
         producer_of,
     })
+}
+
+fn contract_summary(m: &PendingModule, wiring: &Wiring) -> ContractSummary {
+    let consumed = |replica: bool| -> Vec<String> {
+        m.consumer_meta
+            .iter()
+            .filter(|c| c.replica == replica)
+            .map(|c| c.subject.to_string())
+            .collect()
+    };
+    ContractSummary {
+        module: m.name.to_string(),
+        produces: m.produces.iter().map(|s| s.to_string()).collect(),
+        produces_schemas: m
+            .produces_schemas
+            .iter()
+            .map(|(s, sch)| (s.to_string(), sch.clone()))
+            .collect(),
+        consumes: consumed(false),
+        replicates: consumed(true),
+        unwired: unwired_of(m, wiring),
+    }
+}
+
+struct RequiredEdges<'a> {
+    host: &'a Host<Gated>,
+    selection: &'a Selection,
+    produced: &'a HashSet<&'a str>,
+    external_subjects: &'a HashSet<&'a str>,
+    producer_of: &'a HashMap<&'static str, &'static str>,
+}
+
+impl RequiredEdges<'_> {
+    fn check(&self, module: &str, subject: &str) -> anyhow::Result<()> {
+        if !self.produced.contains(subject) && !self.external_subjects.contains(subject) {
+            anyhow::bail!(
+                "module '{module}' requires '{subject}' but nothing in this profile produces it \
+                 (declare a producer module or .external(...))"
+            );
+        }
+        // The in-process bus cannot reach a module running in another
+        // instance. An optional consumer already tolerates a missing
+        // producer; only required edges need the wire.
+        if !self.selection.is_enabled(module) || self.host.nats_url.is_some() {
+            return Ok(());
+        }
+        if let Some(producer) = self.producer_of.get(subject) {
+            if !self.selection.is_enabled(producer) {
+                anyhow::bail!(
+                    "module '{module}' consumes '{subject}' produced by '{producer}', which is \
+                     not in this instance's module selection — cross-instance delivery \
+                     needs the event plane over NATS (feature \"nats\", Host::nats(...))"
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn warn_unconsumed(modules: &[PendingModule]) {
@@ -235,25 +254,27 @@ pub(super) fn warn_unconsumed(modules: &[PendingModule]) {
 pub(super) fn warn_untrusted_producers(host: &Host<Gated>, trust: &TrustTable) {
     for m in &host.modules {
         for p in &m.produces {
-            match trust.of(p) {
-                Trust::Processors if !host.processors.contains(&m.name) => {
-                    tracing::warn!(
-                        module = m.name,
-                        subject = p,
-                        "produces a processor record but is not in .processors([...]) — \
-                         its records will be rejected everywhere"
-                    );
-                }
-                Trust::Directory if host.directory != Some(m.name) => {
-                    tracing::warn!(
-                        module = m.name,
-                        subject = p,
-                        "produces a directory record but is not the declared \
-                         .directory(...) — its records will be rejected everywhere"
-                    );
-                }
-                _ => {}
+            if let Some(why) = untrusted_reason(host, m.name, trust.of(p)) {
+                tracing::warn!(module = m.name, subject = p, "{why}");
             }
         }
+    }
+}
+
+fn untrusted_reason(
+    host: &Host<Gated>,
+    module: crate::module::ModuleId,
+    trust: Trust,
+) -> Option<&'static str> {
+    match trust {
+        Trust::Processors if !host.processors.contains(&module) => Some(
+            "produces a processor record but is not in .processors([...]) — \
+             its records will be rejected everywhere",
+        ),
+        Trust::Directory if host.directory != Some(module) => Some(
+            "produces a directory record but is not the declared \
+             .directory(...) — its records will be rejected everywhere",
+        ),
+        _ => None,
     }
 }

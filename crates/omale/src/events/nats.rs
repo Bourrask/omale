@@ -76,10 +76,6 @@ impl NatsTransport {
             .map_err(|e| anyhow::anyhow!("cannot provision stream '{}': {e}", self.prefix))?;
         Ok(())
     }
-
-    pub(crate) fn context(&self) -> jetstream::Context {
-        self.context.clone()
-    }
 }
 
 #[async_trait::async_trait]
@@ -149,68 +145,171 @@ impl NatsTransport {
     }
 }
 
-/// Instances of one slice share a durable cursor per subject, so work is
-/// distributed; another slice has a different local consumer set and so gets
-/// its own full cursor. Renaming a slice replays the retained stream once,
-/// absorbed by inbox dedup and idempotent folds.
-pub(crate) fn spawn_consumers(
-    context: jetstream::Context,
-    prefix: String,
-    slice: String,
-    subjects: Vec<String>,
-    bus: Arc<Bus>,
-    host_pool: PgPool,
-) {
-    for canonical in subjects {
-        let context = context.clone();
-        let prefix = prefix.clone();
-        let bus = bus.clone();
-        let host_pool = host_pool.clone();
-        let slice = slice.clone();
-        crate::spawn(async move {
+impl NatsTransport {
+    /// Instances of one slice share a durable cursor per subject and split the
+    /// work; another slice has a different local consumer set and gets its own
+    /// full cursor. Renaming a slice replays the retained stream
+    /// once, absorbed by inbox dedup and idempotent folds.
+    pub(crate) fn spawn_consumers(&self, slice: &str, bus: &Arc<Bus>, host_pool: &PgPool) {
+        for canonical in bus.subs.keys() {
             let record = canonical.starts_with("omale.");
             let filter = if record {
-                format!("{prefix}.*.{canonical}")
+                format!("{}.*.{canonical}", self.prefix)
             } else {
-                format!("{prefix}.{canonical}")
+                format!("{}.{canonical}", self.prefix)
             };
-            let durable = format!("{slice}__{}", canonical.replace('.', "_"));
-            // A failed subscribe must never silently kill the edge.
-            loop {
-                let consumer = match bind_consumer(&context, &prefix, &durable, &filter).await {
-                    Ok(c) => c,
-                    Err(e) => {
-                        tracing::error!(subject = %canonical, error = %e,
-                            "cannot bind durable consumer; retrying");
-                        tokio::time::sleep(Duration::from_secs(5)).await;
-                        continue;
-                    }
-                };
-                let mut messages = match consumer.messages().await {
-                    Ok(m) => m,
-                    Err(e) => {
-                        tracing::error!(subject = %canonical, error = %e,
-                            "cannot open message stream; retrying");
-                        tokio::time::sleep(Duration::from_secs(5)).await;
-                        continue;
-                    }
-                };
-                while let Some(next) = messages.next().await {
-                    let msg = match next {
-                        Ok(m) => m,
-                        Err(e) => {
-                            tracing::warn!(subject = %canonical, error = %e,
-                                "message stream error; re-binding");
-                            break;
-                        }
-                    };
-                    deliver_wire(&prefix, &canonical, record, &bus, &host_pool, msg).await;
-                }
-                tracing::warn!(subject = %canonical, "message stream ended; re-binding");
-                tokio::time::sleep(Duration::from_secs(1)).await;
-            }
-        });
+            let edge = ConsumerEdge {
+                context: self.context.clone(),
+                prefix: self.prefix.clone(),
+                durable: format!("{slice}__{}", canonical.replace('.', "_")),
+                filter,
+                canonical: canonical.clone(),
+                record,
+                bus: bus.clone(),
+                host_pool: host_pool.clone(),
+            };
+            crate::spawn(edge.run());
+        }
     }
+}
+
+/// One subscribed subject on this instance, from its durable consumer to the
+/// local bus.
+struct ConsumerEdge {
+    context: jetstream::Context,
+    prefix: String,
+    durable: String,
+    filter: String,
+    canonical: String,
+    record: bool,
+    bus: Arc<Bus>,
+    host_pool: PgPool,
+}
+
+impl ConsumerEdge {
+    /// A failed subscribe must never silently kill the edge: every failure
+    /// re-binds.
+    async fn run(self) {
+        loop {
+            let Some(mut messages) = self.open().await else {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                continue;
+            };
+            self.drain(&mut messages).await;
+            tracing::warn!(subject = %self.canonical, "message stream ended; re-binding");
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+
+    async fn open(&self) -> Option<jetstream::consumer::pull::Stream> {
+        let consumer = bind_consumer(&self.context, &self.prefix, &self.durable, &self.filter)
+            .await
+            .inspect_err(|e| {
+                tracing::error!(subject = %self.canonical, error = %e,
+                    "cannot bind durable consumer; retrying");
+            })
+            .ok()?;
+        consumer
+            .messages()
+            .await
+            .inspect_err(|e| {
+                tracing::error!(subject = %self.canonical, error = %e,
+                    "cannot open message stream; retrying");
+            })
+            .ok()
+    }
+
+    async fn drain(&self, messages: &mut jetstream::consumer::pull::Stream) {
+        while let Some(next) = messages.next().await {
+            match next {
+                Ok(msg) => self.deliver(msg).await,
+                Err(e) => {
+                    tracing::warn!(subject = %self.canonical, error = %e,
+                        "message stream error; re-binding");
+                    return;
+                }
+            }
+        }
+    }
+
+    async fn deliver(&self, msg: jetstream::Message) {
+        let Some((env, payload)) = self.envelope(&msg) else {
+            // Redelivery cannot fix a malformed message's shape.
+            msg.ack_with(AckKind::Term).await.ok();
+            return;
+        };
+        match self.bus.dispatch(&self.host_pool, &env, &payload).await {
+            Ok(()) => {
+                if let Err(e) = msg.ack().await {
+                    // The redelivery is absorbed by inbox dedup.
+                    tracing::warn!(event = %env.event_id, error = %e, "ack failed");
+                }
+            }
+            Err(e) => nak_for_redelivery(&msg, &env, &e).await,
+        }
+    }
+
+    fn envelope(&self, msg: &jetstream::Message) -> Option<(Envelope, serde_json::Value)> {
+        let subject = msg.subject.as_str();
+        let source = self.wire_source(subject)?;
+        let wire: WireEvent = serde_json::from_slice(&msg.payload)
+            .inspect_err(|e| {
+                tracing::error!(%subject, error = %e, "undecodable wire event dropped");
+            })
+            .ok()?;
+        let env = Envelope {
+            event_id: wire.event_id,
+            subject: self.canonical.clone(),
+            schema_version: wire.schema_version,
+            correlation_id: wire.correlation_id,
+            source,
+            org: wire.org,
+            actor: wire.actor,
+            traceparent: msg
+                .headers
+                .as_ref()
+                .and_then(|h| h.get(TRACEPARENT))
+                .map(|v| v.as_str().to_string()),
+        };
+        Some((env, wire.payload))
+    }
+
+    /// `source` comes from the wire subject, the part server authorization
+    /// polices, never from the payload.
+    fn wire_source(&self, subject: &str) -> Option<String> {
+        let canonical = self.canonical.as_str();
+        let Some(rest) = subject.strip_prefix(&format!("{}.", self.prefix)) else {
+            tracing::error!(%subject, canonical, "wire subject outside prefix dropped");
+            return None;
+        };
+        let source = rest.split('.').next().unwrap_or_default();
+        if !self.well_formed(rest, source) {
+            tracing::error!(%subject, canonical, "malformed wire subject dropped");
+            return None;
+        }
+        Some(source.to_string())
+    }
+
+    /// `rest` is the wire subject without the prefix.
+    fn well_formed(&self, rest: &str, source: &str) -> bool {
+        let canonical = self.canonical.as_str();
+        let shape_ok = if self.record {
+            rest == format!("{source}.{canonical}")
+        } else {
+            rest == canonical
+        };
+        shape_ok && !source.is_empty()
+    }
+}
+
+/// Neither delivered nor dead-lettered (e.g. the database is down): consumers
+/// that already committed dedup the redelivery.
+async fn nak_for_redelivery(msg: &jetstream::Message, env: &Envelope, e: &anyhow::Error) {
+    tracing::error!(event = %env.event_id, error = %e,
+        "dispatch failed past retries AND dead-lettering; NAK for redelivery");
+    msg.ack_with(AckKind::Nak(Some(Duration::from_secs(5))))
+        .await
+        .ok();
 }
 
 async fn bind_consumer(
@@ -231,78 +330,4 @@ async fn bind_consumer(
         )
         .await?;
     Ok(consumer)
-}
-
-async fn deliver_wire(
-    prefix: &str,
-    canonical: &str,
-    record: bool,
-    bus: &Bus,
-    host_pool: &PgPool,
-    msg: jetstream::Message,
-) {
-    // `source` comes from the wire subject, the part server authorization
-    // polices, never from the payload. A malformed one is terminated:
-    // redelivery cannot fix its shape.
-    let subject = msg.subject.as_str().to_string();
-    let source = match subject.strip_prefix(&format!("{prefix}.")) {
-        Some(rest) => {
-            let source = rest.split('.').next().unwrap_or_default().to_string();
-            let shape_ok = if record {
-                rest == format!("{source}.{canonical}")
-            } else {
-                rest == canonical
-            };
-            if !shape_ok || source.is_empty() {
-                tracing::error!(%subject, canonical, "malformed wire subject dropped");
-                msg.ack_with(AckKind::Term).await.ok();
-                return;
-            }
-            source
-        }
-        None => {
-            tracing::error!(%subject, canonical, "wire subject outside prefix dropped");
-            msg.ack_with(AckKind::Term).await.ok();
-            return;
-        }
-    };
-    let wire: WireEvent = match serde_json::from_slice(&msg.payload) {
-        Ok(w) => w,
-        Err(e) => {
-            tracing::error!(%subject, error = %e, "undecodable wire event dropped");
-            msg.ack_with(AckKind::Term).await.ok();
-            return;
-        }
-    };
-    let env = Envelope {
-        event_id: wire.event_id,
-        subject: canonical.to_string(),
-        schema_version: wire.schema_version,
-        correlation_id: wire.correlation_id,
-        source,
-        org: wire.org,
-        actor: wire.actor,
-        traceparent: msg
-            .headers
-            .as_ref()
-            .and_then(|h| h.get(TRACEPARENT))
-            .map(|v| v.as_str().to_string()),
-    };
-    match bus.dispatch(host_pool, &env, &wire.payload).await {
-        Ok(()) => {
-            if let Err(e) = msg.ack().await {
-                // The redelivery is absorbed by inbox dedup.
-                tracing::warn!(event = %env.event_id, error = %e, "ack failed");
-            }
-        }
-        // Neither delivered nor dead-lettered (e.g. the database is down):
-        // consumers that already committed dedup the redelivery.
-        Err(e) => {
-            tracing::error!(event = %env.event_id, error = %e,
-                "dispatch failed past retries AND dead-lettering; NAK for redelivery");
-            msg.ack_with(AckKind::Nak(Some(Duration::from_secs(5))))
-                .await
-                .ok();
-        }
-    }
 }

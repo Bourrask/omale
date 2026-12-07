@@ -26,7 +26,7 @@ use crate::metrics::{HostMetrics, ReadEdge};
 use crate::module::ops::ErasedOp;
 use crate::module::{ModuleId, ModuleRuntime};
 use crate::schedule::{Resolved, UnwiredSchedule};
-use crate::storage::{provision_module, ModuleSpec, PoolSizing};
+use crate::storage::{provision_module, ModuleSpec, PoolSizing, Provisioning};
 
 /// Read before the bind loop consumes the modules.
 pub(super) struct ProductFacts {
@@ -204,37 +204,8 @@ impl Binder<'_> {
         mut section: Option<serde_json::Value>,
         bound: &mut Bound,
     ) -> anyhow::Result<()> {
-        let rt = provision_module(
-            self.host_pool,
-            self.database_url,
-            ModuleSpec {
-                name: m.name,
-                migrator: m.migrator.as_ref(),
-                org_tables: m.org_tables,
-            },
-            self.pool_sizing,
-            self.inspect,
-            self.wiring.clone(),
-            self.metrics.clone(),
-        )
-        .await?;
-        // `resolve` takes the reserved `schedules` key (timing overrides) out
-        // of the section before the module deserializes it. A schedule tied to
-        // an unwired subject is not registered: it never fires, and
-        // `run-schedule` names why.
-        let schedules = std::mem::take(&mut m.schedules);
-        for s in crate::schedule::resolve(m.name, &mut section, schedules, &rt)? {
-            let missing = self.wiring.missing(&s.producers);
-            if missing.is_empty() {
-                bound.schedules.push(s);
-            } else {
-                bound.unwired_schedules.push(UnwiredSchedule {
-                    module: s.module,
-                    name: s.name,
-                    missing,
-                });
-            }
-        }
+        let rt = self.provision(&m).await?;
+        self.register_schedules(&mut m, &mut section, &rt, bound)?;
         let bind = m.bind.take().expect("a module is bound once");
         let setup = bind(rt.clone(), self.ctx.clone(), section).await?;
         if let Ok(Some(kinds)) = &m.declared {
@@ -252,24 +223,83 @@ impl Binder<'_> {
             add_snapshot(m.name, snapshot, bound)?;
         }
 
-        // Assets ride the module's own router so they follow the module's
-        // gate; the operator surface rides the operator router, same path on a
-        // different listener.
+        self.mount(&m, setup.router, setup.operator_router, bound)?;
+        bound.relays.push(ModuleRelay {
+            module: m.name,
+            schema: rt.schema.clone(),
+        });
+        bound.runtimes.push(rt);
+        Ok(())
+    }
+
+    async fn provision(&self, m: &PendingModule) -> anyhow::Result<Arc<ModuleRuntime>> {
+        let env = Provisioning {
+            owner: self.host_pool,
+            database_url: self.database_url,
+            sizing: self.pool_sizing,
+            inspect: self.inspect,
+        };
+        provision_module(
+            &env,
+            ModuleSpec {
+                name: m.name,
+                migrator: m.migrator.as_ref(),
+                org_tables: m.org_tables,
+            },
+            self.wiring.clone(),
+            self.metrics.clone(),
+        )
+        .await
+    }
+
+    /// `resolve` takes the reserved `schedules` key (timing overrides) out of
+    /// the section before the module deserializes it. A schedule tied to an
+    /// unwired subject is not registered: it never fires, and `run-schedule`
+    /// names why.
+    fn register_schedules(
+        &self,
+        m: &mut PendingModule,
+        section: &mut Option<serde_json::Value>,
+        rt: &Arc<ModuleRuntime>,
+        bound: &mut Bound,
+    ) -> anyhow::Result<()> {
+        let schedules = std::mem::take(&mut m.schedules);
+        for s in crate::schedule::resolve(m.name, section, schedules, rt)? {
+            let missing = self.wiring.missing(&s.producers);
+            if missing.is_empty() {
+                bound.schedules.push(s);
+            } else {
+                bound.unwired_schedules.push(UnwiredSchedule {
+                    module: s.module,
+                    name: s.name,
+                    missing,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Assets ride the module's own router and follow the module's gate;
+    /// the operator surface rides the operator router, same path on a
+    /// different listener.
+    fn mount(
+        &self,
+        m: &PendingModule,
+        router: Option<ApiRouter<AppCtx>>,
+        operator_router: Option<ApiRouter<AppCtx>>,
+        bound: &mut Bound,
+    ) -> anyhow::Result<()> {
         let user_surface = m.frontend.as_ref().and_then(|f| f.user.as_ref());
         let operator_surface = m.frontend.as_ref().and_then(|f| f.operator.as_ref());
         // Warn-worthy: an operator UI, or operator routes under the module's
         // own mount. Root-mounted operator routes alone (the shell serving
         // its bundle on both listeners) are not an operator-only surface.
-        if operator_surface.is_some() || (setup.operator_router.is_some() && !m.mount_at_root) {
+        if operator_surface.is_some() || (operator_router.is_some() && !m.mount_at_root) {
             bound.operator_modules.push(m.name);
         }
-        let router = with_ui_assets(m.name, m.mount_at_root, setup.router, user_surface);
-        let operator_router = with_ui_assets(
-            m.name,
-            m.mount_at_root,
-            setup.operator_router,
-            operator_surface,
-        );
+        let router = with_ui_assets(m.name, m.mount_at_root, router, user_surface);
+        let operator_router =
+            with_ui_assets(m.name, m.mount_at_root, operator_router, operator_surface);
         // Shared by both listeners' router layers and both manifest slots;
         // all four answer identically.
         let gates = ModuleGates {
@@ -282,50 +312,45 @@ impl Binder<'_> {
             .requirements
             .declared()
             .then(|| gates.state(&m.requirements));
-        let (user_slot, operator_slot) = module_slots(&m, &gates, &gate)?;
+        let (user_slot, operator_slot) = module_slots(m, &gates, &gate)?;
         bound.manifest_slots.push(user_slot);
         bound.operator_manifest_slots.push(operator_slot);
 
         let env = gates.env();
-        let gated = |router: ApiRouter<AppCtx>| {
-            let router = match &gate {
-                Some(st) => router.layer(axum::middleware::from_fn_with_state(
-                    st.clone(),
-                    requires_mw,
-                )),
-                None => router,
-            };
-            // Outermost, so HTTP metrics count the gate's refusals too.
-            router
-                .layer(Extension(env.clone()))
-                .layer(axum::middleware::from_fn_with_state(
-                    crate::metrics::HttpMetrics {
-                        metrics: self.metrics.clone(),
-                        module: m.name,
-                    },
-                    crate::metrics::http_mw,
-                ))
-        };
-        if let Some(router) = router {
-            bound.routers.push(MountedRouter {
-                at_root: m.mount_at_root,
-                module: m.name,
-                router: gated(router),
-            });
-        }
-        if let Some(router) = operator_router {
-            bound.operator_routers.push(MountedRouter {
-                at_root: m.mount_at_root,
-                module: m.name,
-                router: gated(router),
-            });
-        }
-        bound.relays.push(ModuleRelay {
+        let mounted = |router: ApiRouter<AppCtx>| MountedRouter {
+            at_root: m.mount_at_root,
             module: m.name,
-            schema: rt.schema.clone(),
-        });
-        bound.runtimes.push(rt);
+            router: self.gated(router, m.name, &gate, &env),
+        };
+        bound.routers.extend(router.map(mounted));
+        bound.operator_routers.extend(operator_router.map(mounted));
         Ok(())
+    }
+
+    fn gated(
+        &self,
+        router: ApiRouter<AppCtx>,
+        module: &'static str,
+        gate: &Option<RequiresState>,
+        env: &GateEnv,
+    ) -> ApiRouter<AppCtx> {
+        let router = match gate {
+            Some(st) => router.layer(axum::middleware::from_fn_with_state(
+                st.clone(),
+                requires_mw,
+            )),
+            None => router,
+        };
+        // Outermost: HTTP metrics count the gate's refusals too.
+        router
+            .layer(Extension(env.clone()))
+            .layer(axum::middleware::from_fn_with_state(
+                crate::metrics::HttpMetrics {
+                    metrics: self.metrics.clone(),
+                    module,
+                },
+                crate::metrics::http_mw,
+            ))
     }
 
     fn subscribe(&self, module: &'static str, delivery: BoundDelivery, bound: &mut Bound) {

@@ -87,36 +87,71 @@ pub(crate) async fn fire(
     if !claim(pool, s, slot, holder).await? {
         return Ok(false);
     }
-    let heartbeat = {
-        let (pool, module, name, holder) = (pool.clone(), s.module, s.name, holder.to_string());
-        tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(HEARTBEAT).await;
-                if let Err(e) = sqlx::query(
-                    "UPDATE omale.schedule_runs SET heartbeat_at = now() \
-                     WHERE module = $1 AND schedule = $2 AND slot = $3 AND holder = $4",
-                )
-                .bind(module)
-                .bind(name)
-                .bind(to_offset(slot))
-                .bind(&holder)
-                .execute(&pool)
-                .await
-                {
-                    tracing::warn!(module, schedule = name, error = %e,
-                        "schedule heartbeat failed");
-                }
-            }
-        })
-    };
+    run_claimed(pool, ctx, s, slot, holder).await?;
+    if let Err(e) = prune(pool, s, slot).await {
+        tracing::warn!(module = s.module, schedule = s.name, error = %e,
+            "pruning schedule claims failed");
+    }
+    Ok(true)
+}
+
+/// The handler's error is recorded on the claim row, not propagated.
+async fn run_claimed(
+    pool: &PgPool,
+    ctx: &AppCtx,
+    s: &Resolved,
+    slot: DateTime<Utc>,
+    holder: &str,
+) -> anyhow::Result<()> {
+    let heartbeat = spawn_heartbeat(pool.clone(), s, slot, holder.to_string());
     let outcome = invoke(s, ctx).await;
     heartbeat.abort();
     if let Err(e) = &outcome {
         tracing::warn!(module = s.module, schedule = s.name, slot = %slot, error = %e,
             "scheduled run failed");
     }
-    // Only while still the holder: a run presumed dead and taken over
-    // leaves the outcome to its successor.
+    let error = outcome.err().map(|e| format!("{e:#}"));
+    finish(pool, s, slot, holder, error).await
+}
+
+/// Keeps the claim fresh while the run lasts: no replica takes it over.
+fn spawn_heartbeat(
+    pool: PgPool,
+    s: &Resolved,
+    slot: DateTime<Utc>,
+    holder: String,
+) -> tokio::task::JoinHandle<()> {
+    let (module, name) = (s.module, s.name);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(HEARTBEAT).await;
+            if let Err(e) = sqlx::query(
+                "UPDATE omale.schedule_runs SET heartbeat_at = now() \
+                 WHERE module = $1 AND schedule = $2 AND slot = $3 AND holder = $4",
+            )
+            .bind(module)
+            .bind(name)
+            .bind(to_offset(slot))
+            .bind(&holder)
+            .execute(&pool)
+            .await
+            {
+                tracing::warn!(module, schedule = name, error = %e,
+                    "schedule heartbeat failed");
+            }
+        }
+    })
+}
+
+/// Only while still the holder: a run presumed dead and taken over leaves
+/// the outcome to its successor.
+async fn finish(
+    pool: &PgPool,
+    s: &Resolved,
+    slot: DateTime<Utc>,
+    holder: &str,
+    error: Option<String>,
+) -> anyhow::Result<()> {
     sqlx::query(
         "UPDATE omale.schedule_runs SET finished_at = now(), error = $5 \
          WHERE module = $1 AND schedule = $2 AND slot = $3 AND holder = $4",
@@ -125,14 +160,10 @@ pub(crate) async fn fire(
     .bind(s.name)
     .bind(to_offset(slot))
     .bind(holder)
-    .bind(outcome.err().map(|e| format!("{e:#}")))
+    .bind(error)
     .execute(pool)
     .await?;
-    if let Err(e) = prune(pool, s, slot).await {
-        tracing::warn!(module = s.module, schedule = s.name, error = %e,
-            "pruning schedule claims failed");
-    }
-    Ok(true)
+    Ok(())
 }
 
 /// Retention: drop this schedule's claims before `slot` that are older than
@@ -273,25 +304,47 @@ fn spawn_loops(pool: PgPool, ctx: AppCtx, schedules: Vec<Resolved>, holder: Stri
 async fn recover(pool: &PgPool, ctx: &AppCtx, s: &Resolved, slot: DateTime<Utc>, holder: &str) {
     let next = s.timing.next_after(slot);
     loop {
-        match fire(pool, ctx, s, slot, holder).await {
-            Ok(true) => {
-                tracing::info!(module = s.module, schedule = s.name, slot = %slot,
-                    "schedule: re-ran an abandoned slot");
-                return;
-            }
-            Ok(false) => match last_claim(pool, s).await {
-                // Finished, or a later slot claimed meanwhile.
-                Ok(Some((latest, finished))) if finished || latest != slot => return,
-                _ => {}
-            },
-            Err(e) => tracing::warn!(module = s.module, schedule = s.name, error = %e,
-                "schedule: recovering an unfinished slot failed"),
+        if recovered(pool, ctx, s, slot, holder).await {
+            return;
         }
         if next.is_some_and(|n| Utc::now() >= n) {
             return;
         }
         tokio::time::sleep(HEARTBEAT).await;
     }
+}
+
+/// One recovery attempt; `true` once there is nothing left to watch.
+// Just log lines behind plain branches; tracing's macro expansion is what scores.
+#[allow(clippy::cognitive_complexity)]
+async fn recovered(
+    pool: &PgPool,
+    ctx: &AppCtx,
+    s: &Resolved,
+    slot: DateTime<Utc>,
+    holder: &str,
+) -> bool {
+    match fire(pool, ctx, s, slot, holder).await {
+        Ok(true) => {
+            tracing::info!(module = s.module, schedule = s.name, slot = %slot,
+                "schedule: re-ran an abandoned slot");
+            true
+        }
+        Ok(false) => settled_elsewhere(pool, s, slot).await,
+        Err(e) => {
+            tracing::warn!(module = s.module, schedule = s.name, error = %e,
+                "schedule: recovering an unfinished slot failed");
+            false
+        }
+    }
+}
+
+/// Finished, or a later slot claimed meanwhile.
+async fn settled_elsewhere(pool: &PgPool, s: &Resolved, slot: DateTime<Utc>) -> bool {
+    matches!(
+        last_claim(pool, s).await,
+        Ok(Some((latest, finished))) if finished || latest != slot
+    )
 }
 
 /// The latest claimed slot, and whether it finished.

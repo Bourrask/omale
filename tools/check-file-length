@@ -1,0 +1,21 @@
+#!/bin/sh
+# Fails on Rust files longer than the limit: clippy bounds functions, not files.
+# Tests get more room since fixtures and cases read better side by side.
+set -eu
+cd "$(dirname "$0")/.."
+src_max=500
+test_max=800
+status=0
+for f in $(find crates examples -name '*.rs' \
+    -not -path '*/target/*' -not -path '*/node_modules/*' | sort); do
+  case "$f" in
+    */tests/*) max=$test_max ;;
+    *) max=$src_max ;;
+  esac
+  lines=$(wc -l < "$f")
+  if [ "$lines" -gt "$max" ]; then
+    echo "$f: $lines lines (max $max)" >&2
+    status=1
+  fi
+done
+exit $status

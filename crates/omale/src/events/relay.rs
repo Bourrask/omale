@@ -4,6 +4,8 @@
 
 use std::sync::Arc;
 
+use tokio::time::{sleep, Instant};
+
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -231,6 +233,13 @@ pub(crate) struct RelayTask {
     pub(crate) metrics: crate::metrics::HostMetrics,
 }
 
+/// A relay task's view of its own leadership between ticks.
+struct Leadership {
+    lease: Option<i64>,
+    next_renew: Instant,
+    delay: std::time::Duration,
+}
+
 /// `initial` is the lease epoch this instance already holds, if any.
 pub(crate) fn spawn_relay(fleet: &RelayFleet, task: RelayTask, initial: Option<i64>) {
     let stop = fleet.stop.subscribe();
@@ -240,9 +249,6 @@ pub(crate) fn spawn_relay(fleet: &RelayFleet, task: RelayTask, initial: Option<i
 
 impl RelayTask {
     async fn run(self, initial: Option<i64>, stop: tokio::sync::watch::Receiver<bool>) {
-        use tokio::time::{sleep, Instant};
-
-        let (module, timing) = (self.module, self.timing);
         // Never resolves when the fleet is dropped without a stop: a main may
         // drop its `App` and keep serving its router.
         let stopped = move || {
@@ -253,81 +259,120 @@ impl RelayTask {
                 }
             }
         };
-        let mut lease = initial;
-        self.metrics.relay_active(module, lease.is_some());
-        let mut next_renew = Instant::now() + timing.renew_every;
-        let mut delay = TICK_BUSY;
+        let mut state = Leadership {
+            lease: initial,
+            next_renew: Instant::now() + self.timing.renew_every,
+            delay: TICK_BUSY,
+        };
+        self.metrics
+            .relay_active(self.module, state.lease.is_some());
         loop {
-            let Some(epoch) = lease else {
-                tokio::select! {
-                    _ = sleep(timing.renew_every) => {}
-                    _ = stopped() => break,
-                }
-                if let Some(epoch) = self.poll_lease().await {
-                    lease = Some(epoch);
-                    next_renew = Instant::now() + timing.renew_every;
-                    delay = TICK_BUSY;
-                }
-                continue;
+            let wait = match state.lease {
+                None => self.timing.renew_every,
+                Some(_) => state.delay.min(self.timing.renew_every),
             };
-
             tokio::select! {
-                _ = sleep(delay.min(timing.renew_every)) => {}
+                _ = sleep(wait) => {}
                 _ = stopped() => break,
             }
-            if Instant::now() >= next_renew {
-                match renew_lease(&self.host_pool, module, &self.holder, epoch, timing.ttl).await {
-                    Ok(true) => next_renew = Instant::now() + timing.renew_every,
-                    Ok(false) => {
-                        self.stand_by("renewal found the lease taken", epoch);
-                        lease = None;
-                        continue;
-                    }
-                    // Retried on the next tick; fencing keeps a takeover safe
-                    // meanwhile.
-                    Err(err) => tracing::warn!(module, error = %err, "relay lease renewal failed"),
-                }
-            }
-            match self.tick(epoch).await {
-                Ok(n) if n > 0 => {
-                    self.metrics.relay_published(module, n);
-                    delay = TICK_BUSY;
-                }
-                Ok(_) => delay = (delay * 2).min(TICK_IDLE_MAX),
-                Err(err) if err.downcast_ref::<LeaseLost>().is_some() => {
-                    self.stand_by("fenced: the lease epoch moved on", epoch);
-                    lease = None;
-                }
-                Err(err) => {
-                    tracing::error!(module, error = %err, "relay tick failed");
-                    self.metrics.relay_error(module);
-                    delay = TICK_BUSY;
-                }
+            match state.lease {
+                None => self.try_lead(&mut state).await,
+                Some(epoch) => self.lead(&mut state, epoch).await,
             }
         }
+        self.shut_down(state.lease).await;
+    }
+
+    async fn try_lead(&self, state: &mut Leadership) {
+        if let Some(epoch) = self.poll_lease().await {
+            state.lease = Some(epoch);
+            state.next_renew = Instant::now() + self.timing.renew_every;
+            state.delay = TICK_BUSY;
+        }
+    }
+
+    async fn lead(&self, state: &mut Leadership, epoch: i64) {
+        if Instant::now() >= state.next_renew && !self.renew(state, epoch).await {
+            return;
+        }
+        let module = self.module;
+        match self.tick(epoch).await {
+            Ok(n) if n > 0 => {
+                self.metrics.relay_published(module, n);
+                state.delay = TICK_BUSY;
+            }
+            Ok(_) => state.delay = (state.delay * 2).min(TICK_IDLE_MAX),
+            Err(err) if err.downcast_ref::<LeaseLost>().is_some() => {
+                self.stand_by("fenced: the lease epoch moved on", epoch);
+                state.lease = None;
+            }
+            Err(err) => {
+                tracing::error!(module, error = %err, "relay tick failed");
+                self.metrics.relay_error(module);
+                state.delay = TICK_BUSY;
+            }
+        }
+    }
+
+    /// `false` when the lease turned out to be taken: this instance stands by.
+    async fn renew(&self, state: &mut Leadership, epoch: i64) -> bool {
+        let (module, ttl) = (self.module, self.timing.ttl);
+        match renew_lease(&self.host_pool, module, &self.holder, epoch, ttl).await {
+            Ok(true) => {
+                state.next_renew = Instant::now() + self.timing.renew_every;
+                true
+            }
+            Ok(false) => {
+                self.stand_by("renewal found the lease taken", epoch);
+                state.lease = None;
+                false
+            }
+            // Retried on the next tick; fencing keeps a takeover safe
+            // meanwhile.
+            Err(err) => {
+                tracing::warn!(module, error = %err, "relay lease renewal failed");
+                true
+            }
+        }
+    }
+
+    async fn shut_down(&self, lease: Option<i64>) {
         if let Some(epoch) = lease {
-            match release_lease(&self.host_pool, module, &self.holder, epoch).await {
-                Ok(()) => tracing::info!(module, epoch, "relay lease released"),
-                Err(err) => tracing::warn!(module, error = %err, "relay lease release failed"),
-            }
+            self.release(epoch).await;
         }
-        self.metrics.relay_active(module, false);
+        self.metrics.relay_active(self.module, false);
+    }
+
+    // Just log lines behind plain branches; tracing's macro expansion is what scores.
+    #[allow(clippy::cognitive_complexity)]
+    async fn release(&self, epoch: i64) {
+        let module = self.module;
+        match release_lease(&self.host_pool, module, &self.holder, epoch).await {
+            Ok(()) => tracing::info!(module, epoch, "relay lease released"),
+            Err(err) => tracing::warn!(module, error = %err, "relay lease release failed"),
+        }
     }
 
     async fn poll_lease(&self) -> Option<i64> {
         let module = self.module;
         match try_acquire_lease(&self.host_pool, module, &self.holder, self.timing.ttl).await {
-            Ok(Some(epoch)) => {
-                tracing::info!(module, epoch, "relay lease taken: this instance relays");
-                self.metrics.relay_active(module, true);
-                Some(epoch)
-            }
+            Ok(Some(epoch)) => Some(self.took_lease(epoch)),
             Ok(None) => None,
             Err(err) => {
                 tracing::warn!(module, error = %err, "relay lease poll failed");
                 None
             }
         }
+    }
+
+    fn took_lease(&self, epoch: i64) -> i64 {
+        tracing::info!(
+            module = self.module,
+            epoch,
+            "relay lease taken: this instance relays"
+        );
+        self.metrics.relay_active(self.module, true);
+        epoch
     }
 
     fn stand_by(&self, why: &str, epoch: i64) {

@@ -89,82 +89,122 @@ impl Bus {
         env: &Envelope,
         payload: &serde_json::Value,
     ) -> anyhow::Result<()> {
-        let outcome = |outcome: &str, attempt: u32| {
-            let span = tracing::Span::current();
-            span.record("omale.outcome", outcome);
-            span.record("omale.attempts", attempt);
-            if outcome == "dead_lettered" {
-                span.record("otel.status_code", "ERROR");
-            }
-        };
-        {
-            let mut attempt = 0u32;
-            loop {
-                attempt += 1;
-                match (c.deliver)(env.clone(), payload.clone()).await {
-                    Ok(Delivery::Rejected(reason)) => {
-                        self.metrics.delivery(c.module, "rejected");
-                        outcome("rejected", attempt);
-                        tracing::info!(module = c.module, subject = %env.subject,
-                            event = %env.event_id, reason, "consumer rejected (domain no-op)");
-                        break;
-                    }
-                    Ok(Delivery::Duplicate) => {
-                        self.metrics.delivery(c.module, "done");
-                        outcome("duplicate", attempt);
-                        break;
-                    }
-                    Ok(Delivery::Done) => {
-                        self.metrics.delivery(c.module, "done");
-                        outcome("done", attempt);
-                        break;
-                    }
-                    Err(err) if attempt >= MAX_ATTEMPTS => {
-                        tracing::error!(module = c.module, subject = %env.subject,
-                            event = %env.event_id, error = %err, "dead-lettering after retries");
-                        sqlx::query(
-                            "INSERT INTO omale.dlq (event_id, module, subject, source, \
-                                     schema_version, correlation_id, payload, org, error, attempts, \
-                                     actor, actor_operator, traceparent) \
-                             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
-                        )
-                        .bind(env.event_id)
-                        .bind(c.module)
-                        .bind(&env.subject)
-                        .bind(&env.source)
-                        .bind(env.schema_version as i16)
-                        .bind(env.correlation_id)
-                        .bind(payload)
-                        .bind(&env.org)
-                        .bind(err.to_string())
-                        .bind(attempt as i32)
-                        .bind(env.actor.as_ref().map(|a| a.id.0.clone()))
-                        .bind(env.actor.as_ref().is_some_and(|a| a.operator))
-                        .bind(&env.traceparent)
-                        .execute(host_pool)
-                        .await
-                        .map_err(|dlq_err| {
-                            anyhow::anyhow!(
-                                "could not dead-letter event {} for '{}' ({dlq_err}); \
-                                 failing the publish so the outbox keeps it",
-                                env.event_id,
-                                c.module
-                            )
-                        })?;
-                        outcome("dead_lettered", attempt);
-                        self.metrics.delivery(c.module, "dead_lettered");
-                        break;
-                    }
-                    Err(err) => {
-                        self.metrics.delivery(c.module, "retried");
-                        tracing::warn!(module = c.module, event = %env.event_id,
-                            error = %err, attempt, "consumer failed, retrying");
-                        tokio::time::sleep(std::time::Duration::from_millis(25 * attempt as u64))
-                            .await;
-                    }
+        let mut attempt = 0u32;
+        loop {
+            attempt += 1;
+            let err = match (c.deliver)(env.clone(), payload.clone()).await {
+                Ok(delivery) => {
+                    self.settled(c, env, delivery, attempt);
+                    return Ok(());
                 }
+                Err(err) => err,
+            };
+            if attempt >= MAX_ATTEMPTS {
+                let failure = Failure {
+                    module: c.module,
+                    error: &err,
+                    attempts: attempt,
+                };
+                return self.give_up(host_pool, env, payload, failure).await;
             }
+            self.metrics.delivery(c.module, "retried");
+            tracing::warn!(module = c.module, event = %env.event_id,
+                error = %err, attempt, "consumer failed, retrying");
+            tokio::time::sleep(std::time::Duration::from_millis(25 * attempt as u64)).await;
         }
+    }
+
+    async fn give_up(
+        &self,
+        host_pool: &PgPool,
+        env: &Envelope,
+        payload: &serde_json::Value,
+        failure: Failure<'_>,
+    ) -> anyhow::Result<()> {
+        let (module, attempts) = (failure.module, failure.attempts);
+        tracing::error!(module, subject = %env.subject, event = %env.event_id,
+            error = %failure.error, "dead-lettering after retries");
+        dead_letter(host_pool, env, payload, failure).await?;
+        record_outcome("dead_lettered", attempts);
+        self.metrics.delivery(module, "dead_lettered");
         Ok(())
     }
+
+    fn settled(&self, c: &BoundConsumer, env: &Envelope, delivery: Delivery, attempt: u32) {
+        match delivery {
+            Delivery::Rejected(reason) => {
+                self.metrics.delivery(c.module, "rejected");
+                record_outcome("rejected", attempt);
+                tracing::info!(module = c.module, subject = %env.subject,
+                    event = %env.event_id, reason, "consumer rejected (domain no-op)");
+            }
+            Delivery::Duplicate => {
+                self.metrics.delivery(c.module, "done");
+                record_outcome("duplicate", attempt);
+            }
+            Delivery::Done => {
+                self.metrics.delivery(c.module, "done");
+                record_outcome("done", attempt);
+            }
+        }
+    }
+}
+
+fn record_outcome(outcome: &str, attempt: u32) {
+    let span = tracing::Span::current();
+    span.record("omale.outcome", outcome);
+    span.record("omale.attempts", attempt);
+    if outcome == "dead_lettered" {
+        span.record("otel.status_code", "ERROR");
+    }
+}
+
+/// Why a consumer gave up on an event, as recorded in the dead-letter queue.
+struct Failure<'a> {
+    module: &'static str,
+    error: &'a anyhow::Error,
+    attempts: u32,
+}
+
+async fn dead_letter(
+    host_pool: &PgPool,
+    env: &Envelope,
+    payload: &serde_json::Value,
+    failure: Failure<'_>,
+) -> anyhow::Result<()> {
+    let Failure {
+        module,
+        error,
+        attempts,
+    } = failure;
+    sqlx::query(
+        "INSERT INTO omale.dlq (event_id, module, subject, source, \
+                 schema_version, correlation_id, payload, org, error, attempts, \
+                 actor, actor_operator, traceparent) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+    )
+    .bind(env.event_id)
+    .bind(module)
+    .bind(&env.subject)
+    .bind(&env.source)
+    .bind(env.schema_version as i16)
+    .bind(env.correlation_id)
+    .bind(payload)
+    .bind(&env.org)
+    .bind(error.to_string())
+    .bind(attempts as i32)
+    .bind(env.actor.as_ref().map(|a| a.id.0.clone()))
+    .bind(env.actor.as_ref().is_some_and(|a| a.operator))
+    .bind(&env.traceparent)
+    .execute(host_pool)
+    .await
+    .map_err(|dlq_err| {
+        anyhow::anyhow!(
+            "could not dead-letter event {} for '{}' ({dlq_err}); \
+             failing the publish so the outbox keeps it",
+            env.event_id,
+            module
+        )
+    })?;
+    Ok(())
 }

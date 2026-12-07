@@ -26,11 +26,26 @@ export function loadRemote(url: string): Promise<Remote> {
   return p;
 }
 
-type Load = { url: string } & (
-  | { status: "loading" }
-  | { status: "ok"; remote: Remote }
-  | { status: "error"; error: string }
-);
+type Load = { url: string } & ({ status: "ok"; remote: Remote } | { status: "error"; error: string });
+
+/** `null` while `url` is loading (or is `null`). */
+export function useRemoteLoad(url: string | null): Load | null {
+  const [load, setLoad] = useState<Load | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    let live = true;
+    loadRemote(url).then(
+      (remote) => live && setLoad({ url, status: "ok", remote }),
+      (e: unknown) => live && setLoad({ url, status: "error", error: String(e) }),
+    );
+    return () => {
+      live = false;
+      // The next url starts out loading, never showing this one's result.
+      setLoad(null);
+    };
+  }, [url]);
+  return load && load.url === url ? load : null;
+}
 
 export function ErrorBlock({ title, detail }: { title: string; detail?: string }) {
   return (
@@ -72,47 +87,51 @@ export interface RemotePageProps {
   shell?: ShellBase;
 }
 
-/** Never blank: loading, load failure, a missing route and a render error
- *  each show a block (classes `muted` / `error-block`, styled by the shell). */
-export function RemotePage({ moduleId, url, path, location, mount, shell }: RemotePageProps) {
-  const [load, setLoad] = useState<Load>({ url, status: "loading" });
-  useEffect(() => {
-    let live = true;
-    setLoad({ url, status: "loading" });
-    loadRemote(url).then(
-      (remote) => live && setLoad({ url, status: "ok", remote }),
-      (e: unknown) => live && setLoad({ url, status: "error", error: String(e) }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [url]);
-
-  const loc = location ?? path;
-  const resolved = load.status === "ok" && load.url === url ? resolvePage(load.remote, path, loc) : undefined;
+function usePageContext({
+  shell,
+  moduleId,
+  mount,
+  path,
+  resolved,
+}: {
+  shell?: ShellBase;
+  moduleId: string;
+  mount?: string;
+  path: string;
+  resolved: { basePath: string; rest: string; params: Record<string, string> } | undefined;
+}): ShellContext {
   const base = useMemo(() => shell ?? defaultShellBase(), [shell]);
   const basePath = resolved?.basePath ?? path;
   const rest = resolved?.rest ?? "";
   const paramsKey = JSON.stringify(resolved?.params ?? {});
-  const ctx = useMemo<ShellContext>(
+  return useMemo<ShellContext>(
     () =>
       bindShellContext(base, {
         moduleId,
         mount,
-        path: loc,
+        path,
         basePath,
         rest,
         params: JSON.parse(paramsKey) as Record<string, string>,
       }),
-    [base, moduleId, mount, loc, basePath, rest, paramsKey],
+    [base, moduleId, mount, path, basePath, rest, paramsKey],
   );
+}
 
-  if (load.url !== url || load.status === "loading") return <p className="muted">Loading</p>;
+/** Never blank: loading, load failure, a missing route and a render error
+ *  each show a block (classes `muted` / `error-block`, styled by the shell). */
+export function RemotePage({ moduleId, url, path, location, mount, shell }: RemotePageProps) {
+  const load = useRemoteLoad(url);
+  const loc = location ?? path;
+  const resolved = load?.status === "ok" ? resolvePage(load.remote, path, loc) : undefined;
+  const ctx = usePageContext({ shell, moduleId, mount, path: loc, resolved });
+
+  if (!load) return <p className="muted">Loading</p>;
   if (load.status === "error") {
     return <ErrorBlock title={`${moduleId}: load failed`} detail={`${url}\n${load.error}`} />;
   }
   if (!resolved) return <ErrorBlock title={`${moduleId}: no route ${loc}`} />;
-  const { Page } = resolved;
+  const { Page, basePath } = resolved;
   // Keyed by the owning route, not the full path: moving within a page's
   // sub-routes keeps its state (it re-renders with the new `rest`).
   return (

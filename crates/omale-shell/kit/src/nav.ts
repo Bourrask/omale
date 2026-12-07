@@ -108,35 +108,31 @@ function node(
   };
 }
 
-/** An entry's section is the layout's `place`, else the module's
- *  `section`, else the fallback. Empty sections are dropped. */
-export function navTree(
-  manifest: Manifest,
-  config: Pick<ShellConfig, "remoteOverrides">,
-  layout: NavLayout = {},
-): NavSectionModel[] {
-  const hide = new Set(layout.hide ?? []);
+type Placed = { node: NavNode; section: string; index: number };
+
+function sectionPicker(layout: NavLayout): (moduleId: string, n: ManifestNav) => string {
   const place = layout.place ?? {};
-  const order = layout.order ?? [];
   const fallback = layout.fallback ?? FALLBACK_SECTION;
-  const placed: { node: NavNode; section: string; index: number }[] = [];
+  return (moduleId, n) => place[n.path] ?? place[moduleId] ?? n.section ?? fallback;
+}
+
+function placeNodes(manifest: Manifest, config: Pick<ShellConfig, "remoteOverrides">, layout: NavLayout): Placed[] {
+  const hide = new Set(layout.hide ?? []);
+  const sectionOf = sectionPicker(layout);
+  const placed: Placed[] = [];
   for (const m of manifest.modules) {
     const ui = m.ui;
     if (!ui || hide.has(m.id)) continue;
     const entry = config.remoteOverrides[m.id] ?? ui.entry;
     for (const n of ui.nav) {
       if (hide.has(n.path)) continue;
-      const section = place[n.path] ?? place[m.id] ?? n.section ?? fallback;
-      placed.push({ node: node(m, entry, n, ui.state === "locked"), section, index: placed.length });
+      placed.push({ node: node(m, entry, n, ui.state === "locked"), section: sectionOf(m.id, n), index: placed.length });
     }
   }
-  const rankIn = (key: string) => {
-    const i = order.indexOf(key);
-    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
-  };
-  const rank = (p: (typeof placed)[number]) => Math.min(rankIn(p.node.path), rankIn(p.node.moduleId));
+  return placed;
+}
 
-  const listed = layout.sections ?? [];
+function sectionIds(placed: Placed[], listed: NonNullable<NavLayout["sections"]>): string[] {
   const ids = [...new Set(placed.map((p) => p.section))];
   const defaultRank = (id: string) => {
     const i = DEFAULT_SECTIONS.findIndex((s) => s.id === id);
@@ -147,41 +143,66 @@ export function navTree(
     const i = listed.findIndex((s) => s.id === id);
     return i === -1 ? 100_000 + defaultRank(id) : i;
   };
-  ids.sort((a, b) => sectionRank(a) - sectionRank(b) || a.localeCompare(b));
-  const flat = new Set(layout.flat ?? []);
-  // A module's several leaf entries in one section collapse into one group
-  // at its first entry's place, so a multi-page module reads as one item.
-  const grouped = (nodes: NavNode[]): NavNode[] => {
-    const out: NavNode[] = [];
-    const groups = new Map<string, NavNode>();
-    for (const n of nodes) {
-      const siblings = nodes.filter((o) => o.moduleId === n.moduleId && o.children.length === 0);
-      if (n.children.length > 0 || siblings.length < 2 || flat.has(n.moduleId)) {
-        out.push(n);
-        continue;
-      }
-      let g = groups.get(n.moduleId);
-      if (!g) {
-        const meta = layout.modules?.[n.moduleId];
-        g = {
-          ...n,
-          path: `${MODULE_GROUP_PREFIX}${n.moduleId}`,
-          label: meta?.label?.en ?? titleCase(n.moduleId),
-          labels: meta?.label ?? {},
-          icon: meta?.icon ?? n.icon,
-          badge: null,
-          feature: null,
-          locked: siblings.every((s) => s.locked),
-          children: [],
-        };
-        groups.set(n.moduleId, g);
-        out.push(g);
-      }
-      g.children.push(n);
-    }
-    return out;
+  return ids.sort((a, b) => sectionRank(a) - sectionRank(b) || a.localeCompare(b));
+}
+
+function nodeRank(order: string[]): (p: Placed) => number {
+  const rankIn = (key: string) => {
+    const i = order.indexOf(key);
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
   };
-  return ids.map((id) => ({
+  return (p) => Math.min(rankIn(p.node.path), rankIn(p.node.moduleId));
+}
+
+function moduleGroup(first: NavNode, siblings: NavNode[], layout: NavLayout): NavNode {
+  const meta = layout.modules?.[first.moduleId];
+  return {
+    ...first,
+    path: `${MODULE_GROUP_PREFIX}${first.moduleId}`,
+    label: meta?.label?.en ?? titleCase(first.moduleId),
+    labels: meta?.label ?? {},
+    icon: meta?.icon ?? first.icon,
+    badge: null,
+    feature: null,
+    locked: siblings.every((s) => s.locked),
+    children: [],
+  };
+}
+
+// A module's several leaf entries in one section collapse into one group
+// at its first entry's place.
+function grouped(nodes: NavNode[], layout: NavLayout): NavNode[] {
+  const flat = new Set(layout.flat ?? []);
+  const out: NavNode[] = [];
+  const groups = new Map<string, NavNode>();
+  for (const n of nodes) {
+    const siblings = nodes.filter((o) => o.moduleId === n.moduleId && o.children.length === 0);
+    if (n.children.length > 0 || siblings.length < 2 || flat.has(n.moduleId)) {
+      out.push(n);
+      continue;
+    }
+    let g = groups.get(n.moduleId);
+    if (!g) {
+      g = moduleGroup(n, siblings, layout);
+      groups.set(n.moduleId, g);
+      out.push(g);
+    }
+    g.children.push(n);
+  }
+  return out;
+}
+
+/** An entry's section is the layout's `place`, else the module's
+ *  `section`, else the fallback. Empty sections are dropped. */
+export function navTree(
+  manifest: Manifest,
+  config: Pick<ShellConfig, "remoteOverrides">,
+  layout: NavLayout = {},
+): NavSectionModel[] {
+  const placed = placeNodes(manifest, config, layout);
+  const rank = nodeRank(layout.order ?? []);
+  const listed = layout.sections ?? [];
+  return sectionIds(placed, listed).map((id) => ({
     id,
     label: listed.find((s) => s.id === id)?.label ?? null,
     nodes: grouped(
@@ -189,6 +210,7 @@ export function navTree(
         .filter((p) => p.section === id)
         .sort((a, b) => rank(a) - rank(b) || a.index - b.index)
         .map((p) => p.node),
+      layout,
     ),
   }));
 }

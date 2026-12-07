@@ -1,0 +1,8 @@
+# Thresholds for the complexity lints turned on in Cargo.toml's
+# [workspace.lints.clippy]; lower than clippy's defaults so a function stays
+# readable in one sitting.
+cognitive-complexity-threshold = 15
+# Beyond five, call sites stop being self-describing: group the values.
+too-many-arguments-threshold = 5
+too-many-lines-threshold = 80
+excessive-nesting-threshold = 5

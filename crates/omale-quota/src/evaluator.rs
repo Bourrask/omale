@@ -145,18 +145,23 @@ pub async fn evaluate(
     Ok(decision(state))
 }
 
+/// Which quota an operator waives.
+pub struct Waiver<'a> {
+    pub tenant: &'a TenantId,
+    pub resource: &'a str,
+    pub window: Window,
+}
+
 pub async fn waive(
     store: &QuotaStore,
     reconciler: &dyn Reconciler,
-    tenant: &TenantId,
-    resource: &str,
-    window: Window,
+    w: &Waiver<'_>,
     policy: &impl Policy,
 ) -> anyhow::Result<Decision> {
-    let state = store.load(tenant, resource).await?;
+    let state = store.load(w.tenant, w.resource).await?;
     let (next, effects) = step(state, Input::Waived, policy);
-    store.save(tenant, resource, next).await?;
-    run_effects(reconciler, tenant, resource, window, &effects).await?;
+    store.save(w.tenant, w.resource, next).await?;
+    run_effects(reconciler, w.tenant, w.resource, w.window, &effects).await?;
     Ok(decision(next))
 }
 

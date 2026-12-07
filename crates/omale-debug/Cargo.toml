@@ -26,3 +26,6 @@ tower = { version = "0.5", features = ["util"] }
 
 [build-dependencies]
 omale-ui-build.workspace = true
+
+[lints]
+workspace = true

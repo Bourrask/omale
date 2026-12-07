@@ -46,11 +46,14 @@ pub(super) fn with_ui_assets(
 pub(super) fn assemble_router(
     routers: Vec<MountedRouter>,
     manifest: crate::frontend::ManifestState,
-    title: &str,
     chain: Arc<AuthChain>,
     ctx: &AppCtx,
     listener: Listener,
 ) -> Assembled {
+    let title = match listener {
+        Listener::App => "omale",
+        Listener::Operator => "omale operator",
+    };
     let mut app: ApiRouter<AppCtx> = ApiRouter::new();
     for MountedRouter {
         at_root,
@@ -230,7 +233,7 @@ async fn database_ok(pool: &PgPool) -> bool {
     {
         Ok(Ok(_)) => true,
         Ok(Err(e)) => {
-            tracing::warn!(error = %e, "readiness: database unavailable");
+            warn_database_unavailable(&e);
             false
         }
         Err(_) => {
@@ -238,6 +241,10 @@ async fn database_ok(pool: &PgPool) -> bool {
             false
         }
     }
+}
+
+fn warn_database_unavailable(e: &sqlx::Error) {
+    tracing::warn!(error = %e, "readiness: database unavailable");
 }
 
 #[derive(serde::Deserialize, schemars::JsonSchema)]

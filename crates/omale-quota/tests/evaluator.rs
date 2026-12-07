@@ -4,7 +4,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use omale::{Module, TenantId, Window};
-use omale_quota::{evaluate, waive, Decision, GracePolicy, Measurement, QuotaStore, Reconciler};
+use omale_quota::{
+    evaluate, waive, Decision, GracePolicy, Measurement, QuotaStore, Reconciler, Waiver,
+};
 use time::{Duration, OffsetDateTime};
 
 struct Ingest;
@@ -128,7 +130,17 @@ async fn operator_waive_clears_grace() -> anyhow::Result<()> {
         Decision::Provisional { .. }
     ));
 
-    let d = waive(&qs, &rec, &tenant, res, window(), &policy).await?;
+    let d = waive(
+        &qs,
+        &rec,
+        &Waiver {
+            tenant: &tenant,
+            resource: res,
+            window: window(),
+        },
+        &policy,
+    )
+    .await?;
     assert_eq!(
         d,
         Decision::Allow,

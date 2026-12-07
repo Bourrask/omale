@@ -34,7 +34,10 @@ export function useShellEvent(topic: string, handler: EventHandler): void {
   const ctx = useOptionalShell();
   const bus = ctx?.events ?? globalBus();
   const ref = useRef(handler);
-  ref.current = handler;
+  // Declared before the subscription: it runs first on every commit.
+  useEffect(() => {
+    ref.current = handler;
+  });
   useEffect(() => bus.on(topic, (d) => ref.current(d)), [bus, topic]);
 }
 

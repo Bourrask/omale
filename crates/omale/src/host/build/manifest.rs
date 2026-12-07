@@ -7,7 +7,7 @@ use super::bind::ModuleGates;
 use crate::entitlement::{Requirements, RequiresState};
 use crate::frontend::{
     validate_boot, validate_nav, validate_widgets, ManifestNav, ManifestSlot, ManifestWidget, Nav,
-    NavSlot, SlotUi, SurfaceKind, UiState, UiSurface, WidgetSlot,
+    NavEntry, NavSlot, SlotUi, SurfaceKind, UiState, UiSurface, WidgetSlot,
 };
 use crate::host::register::PendingModule;
 
@@ -40,6 +40,11 @@ pub(super) fn module_slots(
         nav: &nav_gates,
         hidden_nav: &hidden_nav,
     };
+    let slot_ctx = SlotCtx {
+        module: m.name,
+        mount: &mount,
+        gates: surface_gates,
+    };
     let surface_ui = |kind: SurfaceKind| -> anyhow::Result<Option<SlotUi>> {
         let (label, surface) = match kind {
             SurfaceKind::User => ("user", m.frontend.as_ref().and_then(|f| f.user.as_ref())),
@@ -50,11 +55,9 @@ pub(super) fn module_slots(
         };
         let listed = if module_unwired { None } else { surface };
         Ok(manifest_ui(
-            m.name,
+            slot_ctx,
             label,
-            &mount,
             listed,
-            surface_gates,
             widget_slots(m, gates, kind),
             &nav_meta(m, gates, surface_gates, kind),
         )?
@@ -205,19 +208,26 @@ impl SurfaceGates<'_> {
     }
 }
 
+/// What every surface of one module shares when its slot is built.
+#[derive(Clone, Copy)]
+struct SlotCtx<'a> {
+    module: &'a str,
+    mount: &'a str,
+    gates: SurfaceGates<'a>,
+}
+
 /// An unresolvable entry fails the boot.
 fn manifest_ui(
-    module: &str,
+    ctx: SlotCtx<'_>,
     kind: &str,
-    mount: &str,
     surface: Option<&UiSurface>,
-    gates: SurfaceGates<'_>,
     widgets: Vec<WidgetSlot>,
     meta: &[NavMetaSlot<'_>],
 ) -> anyhow::Result<Option<SlotUi>> {
     let Some(surface) = surface else {
         return Ok(None);
     };
+    let module = ctx.module;
     let file = crate::frontend::resolve_entry(surface).ok_or_else(|| {
         anyhow::anyhow!(
             "module '{module}' declares a {kind} surface whose entry '{}' resolves to no \
@@ -226,52 +236,64 @@ fn manifest_ui(
         )
     })?;
     let entry = format!("{}{file}", crate::frontend::ui_base(module));
-    let feature = |gate: &Option<RequiresState>| {
-        gate.as_ref()
-            .and_then(|g| g.requirements.feature.as_ref())
-            .map(|f| f.0.clone())
-    };
     let nav = surface
         .nav
         .iter()
-        .filter(|n| !gates.hidden_nav.contains(n.path))
-        .filter_map(|n| {
-            let meta = meta.iter().find(|x| x.nav.path == n.path);
-            if meta.is_some_and(|x| x.hidden) {
-                return None;
-            }
-            let gate = meta
-                .and_then(|x| x.gate.clone())
-                .or_else(|| gates.nav.get(n.path).cloned());
-            let mut nav = ManifestNav::plain(n.label, n.path, feature(&gate));
-            let mut children = Vec::new();
-            if let Some(x) = meta {
-                nav = nav.with_meta(x.nav, mount);
-                for c in &x.children {
-                    if c.hidden {
-                        continue;
-                    }
-                    let child = ManifestNav::plain(
-                        c.nav.label.unwrap_or_default(),
-                        c.nav.path,
-                        feature(&c.gate),
-                    )
-                    .with_meta(c.nav, mount);
-                    children.push((child, c.gate.clone()));
-                }
-            }
-            Some(NavSlot {
-                nav,
-                gate,
-                children,
-            })
-        })
+        .filter(|n| !ctx.gates.hidden_nav.contains(n.path))
+        .filter_map(|n| nav_slot(ctx, n, meta.iter().find(|x| x.nav.path == n.path)))
         .collect();
     Ok(Some(SlotUi {
         entry,
         nav,
         widgets,
         boot: false,
-        gate: gates.module.clone(),
+        gate: ctx.gates.module.clone(),
     }))
+}
+
+fn gate_feature(gate: &Option<RequiresState>) -> Option<String> {
+    gate.as_ref()
+        .and_then(|g| g.requirements.feature.as_ref())
+        .map(|f| f.0.clone())
+}
+
+/// `None` when the entry's meta hides it.
+fn nav_slot(ctx: SlotCtx<'_>, n: &NavEntry, meta: Option<&NavMetaSlot<'_>>) -> Option<NavSlot> {
+    if meta.is_some_and(|x| x.hidden) {
+        return None;
+    }
+    let gate = meta
+        .and_then(|x| x.gate.clone())
+        .or_else(|| ctx.gates.nav.get(n.path).cloned());
+    let plain = ManifestNav::plain(n.label, n.path, gate_feature(&gate));
+    let (nav, children) = match meta {
+        Some(x) => (
+            plain.with_meta(x.nav, ctx.mount),
+            x.visible_children(ctx.mount),
+        ),
+        None => (plain, Vec::new()),
+    };
+    Some(NavSlot {
+        nav,
+        gate,
+        children,
+    })
+}
+
+impl NavMetaSlot<'_> {
+    fn visible_children(&self, mount: &str) -> Vec<(ManifestNav, Option<RequiresState>)> {
+        self.children
+            .iter()
+            .filter(|c| !c.hidden)
+            .map(|c| {
+                let child = ManifestNav::plain(
+                    c.nav.label.unwrap_or_default(),
+                    c.nav.path,
+                    gate_feature(&c.gate),
+                )
+                .with_meta(c.nav, mount);
+                (child, c.gate.clone())
+            })
+            .collect()
+    }
 }

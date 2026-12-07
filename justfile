@@ -1,8 +1,8 @@
 pg_container := "omale-pg"
 pg_url := "postgres://omale:omale@127.0.0.1:5433/postgres"
 
-# Full check: format, clippy, then the whole test suite against a fresh DB.
-default: fmt-check lint test test-ui
+# Full check: lint, then the whole test suite against a fresh DB.
+default: lint test test-ui
 
 # Start a throwaway Postgres on :5433 (idempotent).
 db-up:
@@ -84,8 +84,14 @@ fmt:
 fmt-check:
     cargo fmt --all -- --check
 
-lint:
-    cargo clippy --workspace --all-targets -- -D warnings
+# Everything CI's lint job checks: formatting, clippy, file length.
+lint: fmt-check clippy file-length
+
+clippy:
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+file-length:
+    tools/check-file-length
 
 # Run the example server on 127.0.0.1:8080, or wherever OMALE_ADDR says.
 run-example: db-up
@@ -108,6 +114,10 @@ psql *args:
 # UI unit tests: every package of the pnpm workspace (pnpm-workspace.yaml).
 test-ui:
     pnpm install --frozen-lockfile && pnpm test
+
+# Structural lint of the UI sources (eslint.config.js): complexity, size, arity, nesting.
+lint-ui:
+    pnpm install --frozen-lockfile && pnpm lint
 
 # Helm chart recipes need helm, kubeconform, the helm-unittest plugin and kind.
 chart := "charts/omale"

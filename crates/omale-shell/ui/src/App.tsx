@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   ErrorBlock,
   RemotePage,
@@ -13,23 +13,31 @@ import {
   useShellBase,
   type Manifest,
   type NavItem,
+  type ShellBase,
   type ShellConfig,
 } from "@omale/shell-kit";
 import { usePath } from "./router";
 import { useTheme } from "./theme";
 
 type Loaded = { status: "loading" } | { status: "ok"; manifest: Manifest } | { status: "error"; error: string };
+type Navigate = (to: string, replace?: boolean) => void;
+type Me = ReturnType<typeof useShellBase>["me"];
 
-export function App({ config }: { config: ShellConfig }) {
+// Entitlements change under the page (a checkout in a remote, a payment
+// made in another tab), so refetch on `entitlement-changed` and on focus.
+function useRefetchTick(events: ShellBase["events"]): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => onEntitlementChanged(events, () => setTick((n) => n + 1)), [events]);
+  useEffect(() => {
+    const onFocus = () => setTick((n) => n + 1);
+    addEventListener("focus", onFocus);
+    return () => removeEventListener("focus", onFocus);
+  }, []);
+  return tick;
+}
+
+function useManifest(shell: ShellBase, me: Me): Loaded {
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
-  const [path, navigate] = usePath();
-  const [theme, toggleTheme] = useTheme();
-  const shellNavigate = useCallback(
-    (to: string, opts?: { replace?: boolean }) => navigate(to, opts?.replace),
-    [navigate],
-  );
-  const { base: shell, me } = useShellBase({ navigate: shellNavigate, theme });
-
   // A stale org is recovered by reloading /_omale/me (pickOrg then moves to
   // a live org) only once per org; a persistent 403 still shows.
   const meSettled = me.status !== "loading";
@@ -37,16 +45,7 @@ export function App({ config }: { config: ShellConfig }) {
   const meDoc = me.me;
   const reloadMe = me.reload;
   const recovered = useRef<string | null>(null);
-  // Entitlements change under the page (a checkout in a remote, a payment
-  // made in another tab), so refetch on `entitlement-changed` and on focus.
-  const [tick, setTick] = useState(0);
-  const events = shell.events;
-  useEffect(() => onEntitlementChanged(events, () => setTick((n) => n + 1)), [events]);
-  useEffect(() => {
-    const onFocus = () => setTick((n) => n + 1);
-    addEventListener("focus", onFocus);
-    return () => removeEventListener("focus", onFocus);
-  }, []);
+  const tick = useRefetchTick(shell.events);
   useEffect(() => {
     if (!meSettled) return;
     let live = true;
@@ -75,6 +74,27 @@ export function App({ config }: { config: ShellConfig }) {
       live = false;
     };
   }, [meSettled, org, meDoc, reloadMe, tick]);
+  return loaded;
+}
+
+/** Leaves modified and non-primary clicks to the browser. */
+function navClick(navigate: Navigate, to: string) {
+  return (e: MouseEvent) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    navigate(to);
+  };
+}
+
+export function App({ config }: { config: ShellConfig }) {
+  const [path, navigate] = usePath();
+  const [theme, toggleTheme] = useTheme();
+  const shellNavigate = useCallback(
+    (to: string, opts?: { replace?: boolean }) => navigate(to, opts?.replace),
+    [navigate],
+  );
+  const { base: shell, me } = useShellBase({ navigate: shellNavigate, theme });
+  const loaded = useManifest(shell, me);
 
   const manifest = loaded.status === "ok" ? loaded.manifest : null;
   const pageShell = useMemo(() => ({ ...shell, manifest }), [shell, manifest]);
@@ -85,122 +105,180 @@ export function App({ config }: { config: ShellConfig }) {
   );
 
   const matched = matchPath(items, path);
-  const top = items.filter((i) => !i.parent);
   const parentPath = matched?.parent ?? matched?.path;
-  const subPages = items.filter((i) => i.parent !== undefined && i.parent === parentPath);
   const label = (i: NavItem) => navLabel(i, shell.locale);
   const fallback = items.find((i) => !i.locked);
-  const active = matched ?? fallback;
 
   // Unknown paths land on the first available page; keep the URL honest.
   useEffect(() => {
     if (!matched && fallback) navigate(fallback.path, true);
   }, [matched, fallback, navigate]);
 
-  const mismatches = manifest ? sharedMismatches(manifest) : [];
-
   return (
     <>
-      {mismatches.length > 0 && (
-        <div className="version-banner" role="alert">
-          <strong>Shared version mismatch</strong>
-          {mismatches.map(([name, own, pinned]) => (
-            <span key={name}>
-              {name}: shell {own}, manifest {pinned}
-            </span>
-          ))}
-        </div>
-      )}
+      {manifest && <VersionBanner manifest={manifest} />}
       <header className="shell-header">
         <span className="shell-title">{config.title}</span>
-        <nav className="shell-nav">
-          {top.map((item) =>
-            item.locked ? (
-              <span key={item.path} className="nav-item locked" aria-disabled="true" title="Locked">
-                <LockIcon />
-                {label(item)}
-              </span>
-            ) : (
-              <a
-                key={item.path}
-                href={item.path}
-                className={item.path === parentPath ? "nav-item active" : "nav-item"}
-                aria-current={item.path === parentPath ? "page" : undefined}
-                onClick={(e) => {
-                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                  e.preventDefault();
-                  navigate(item.path);
-                }}
-              >
-                {label(item)}
-              </a>
-            ),
-          )}
-        </nav>
-        {me.me && me.me.orgs.length > 1 && (
-          <select
-            className="org-select"
-            aria-label="Organization"
-            value={shell.org ?? ""}
-            onChange={(e) => shell.setOrg(e.target.value)}
-          >
-            {me.me.orgs.map((o) => (
-              <option key={o.org} value={o.org}>
-                {o.org}
-              </option>
-            ))}
-          </select>
-        )}
+        <TopNav items={items} parentPath={parentPath} label={label} navigate={navigate} />
+        <OrgSelect shell={shell} me={me} />
         <button type="button" className="theme-toggle" onClick={toggleTheme}>
           {theme === "dark" ? "Light" : "Dark"}
         </button>
       </header>
-      {subPages.length > 0 && (
-        <nav className="shell-subnav" aria-label="Pages">
-          {subPages.map((item) => (
+      <SubNav items={items} parentPath={parentPath} matched={matched} label={label} navigate={navigate} />
+      <main className="shell-main">
+        <MainContent
+          loaded={loaded}
+          meLoading={me.status === "loading"}
+          active={matched ?? fallback}
+          path={path}
+          pageShell={pageShell}
+        />
+      </main>
+    </>
+  );
+}
+
+function VersionBanner({ manifest }: { manifest: Manifest }) {
+  const mismatches = sharedMismatches(manifest);
+  if (mismatches.length === 0) return null;
+  return (
+    <div className="version-banner" role="alert">
+      <strong>Shared version mismatch</strong>
+      {mismatches.map(([name, own, pinned]) => (
+        <span key={name}>
+          {name}: shell {own}, manifest {pinned}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+interface NavProps {
+  items: NavItem[];
+  parentPath: string | undefined;
+  label: (i: NavItem) => string;
+  navigate: Navigate;
+}
+
+function TopNav({ items, parentPath, label, navigate }: NavProps) {
+  return (
+    <nav className="shell-nav">
+      {items
+        .filter((i) => !i.parent)
+        .map((item) =>
+          item.locked ? (
+            <span key={item.path} className="nav-item locked" aria-disabled="true" title="Locked">
+              <LockIcon />
+              {label(item)}
+            </span>
+          ) : (
             <a
               key={item.path}
               href={item.path}
-              className={[
-                "nav-item",
-                item === matched ? "active" : "",
-                item.locked ? "locked" : "",
-              ].join(" ")}
-              aria-current={item === matched ? "page" : undefined}
-              onClick={(e) => {
-                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                e.preventDefault();
-                navigate(item.path);
-              }}
+              className={item.path === parentPath ? "nav-item active" : "nav-item"}
+              aria-current={item.path === parentPath ? "page" : undefined}
+              onClick={navClick(navigate, item.path)}
             >
-              {item.locked && <LockIcon />}
               {label(item)}
             </a>
-          ))}
-        </nav>
-      )}
-      <main className="shell-main">
-        {(loaded.status === "loading" || me.status === "loading") && <p className="muted">Loading</p>}
-        {loaded.status === "error" && <ErrorBlock title="manifest.json" detail={loaded.error} />}
-        {manifest && !active && <p className="muted">No pages</p>}
-        {active && active.locked && (
-          <div className="locked-block">
-            <LockIcon />
-            {active.label}: locked
-          </div>
+          ),
         )}
-        {active && !active.locked && me.status !== "loading" && (
-          <RemotePage
-            moduleId={active.moduleId}
-            mount={active.mount}
-            url={active.entry}
-            path={active.path}
-            location={path}
-            shell={pageShell}
-          />
-        )}
-      </main>
+    </nav>
+  );
+}
+
+function SubNav({ items, parentPath, matched, label, navigate }: NavProps & { matched: NavItem | undefined }) {
+  const subPages = items.filter((i) => i.parent !== undefined && i.parent === parentPath);
+  if (subPages.length === 0) return null;
+  return (
+    <nav className="shell-subnav" aria-label="Pages">
+      {subPages.map((item) => (
+        <a
+          key={item.path}
+          href={item.path}
+          className={["nav-item", item === matched ? "active" : "", item.locked ? "locked" : ""].join(" ")}
+          aria-current={item === matched ? "page" : undefined}
+          onClick={navClick(navigate, item.path)}
+        >
+          {item.locked && <LockIcon />}
+          {label(item)}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+function OrgSelect({ shell, me }: { shell: ShellBase; me: Me }) {
+  if (!me.me || me.me.orgs.length <= 1) return null;
+  return (
+    <select
+      className="org-select"
+      aria-label="Organization"
+      value={shell.org ?? ""}
+      onChange={(e) => shell.setOrg(e.target.value)}
+    >
+      {me.me.orgs.map((o) => (
+        <option key={o.org} value={o.org}>
+          {o.org}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function MainContent({
+  loaded,
+  meLoading,
+  active,
+  path,
+  pageShell,
+}: {
+  loaded: Loaded;
+  meLoading: boolean;
+  active: NavItem | undefined;
+  path: string;
+  pageShell: ShellBase;
+}) {
+  return (
+    <>
+      {(loaded.status === "loading" || meLoading) && <p className="muted">Loading</p>}
+      {loaded.status === "error" && <ErrorBlock title="manifest.json" detail={loaded.error} />}
+      {loaded.status === "ok" && !active && <p className="muted">No pages</p>}
+      {active && <ActivePage active={active} meLoading={meLoading} path={path} pageShell={pageShell} />}
     </>
+  );
+}
+
+function ActivePage({
+  active,
+  meLoading,
+  path,
+  pageShell,
+}: {
+  active: NavItem;
+  meLoading: boolean;
+  path: string;
+  pageShell: ShellBase;
+}) {
+  if (active.locked) {
+    return (
+      <div className="locked-block">
+        <LockIcon />
+        {active.label}: locked
+      </div>
+    );
+  }
+  if (meLoading) return null;
+  return (
+    <RemotePage
+      moduleId={active.moduleId}
+      mount={active.mount}
+      url={active.entry}
+      path={active.path}
+      location={path}
+      shell={pageShell}
+    />
   );
 }
 

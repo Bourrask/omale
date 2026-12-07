@@ -70,21 +70,49 @@ async fn console_serves_the_spa_and_its_json_apis() -> anyhow::Result<()> {
 
     let router = omale_debug::console(app.debug_source());
 
-    // The SPA shell and its bundled assets.
-    let (s, body) = get(&router, "/_debug").await;
+    assert_spa_is_embedded(&router).await;
+    assert_overview_and_contracts(&router).await;
+
+    // Delivery status lives on the outbox event, not on an inbox page (see
+    // an_outbox_event_resolves_its_deliveries).
+    let (s, _) = get(&router, "/_debug/api/inbox").await;
+    assert_eq!(s, 404);
+
+    let (id, event_id) = assert_dead_letter_replays(&router).await;
+
+    // Still-failing consumer → it dead-letters again after redelivery.
+    app.drain().await?;
+    let (_, v) = get_json(&router, "/_debug/api/dlq").await;
+    let again = v
+        .as_array()
+        .and_then(|a| a.first())
+        .expect("re-dead-lettered");
+    assert_eq!(again["event_id"], event_id.as_str(), "same event id");
+
+    // Replaying a cleared id is a 404, not a silent success.
+    assert_eq!(replay(&router, id).await, 404);
+
+    Ok(())
+}
+
+/// The SPA shell and its bundled assets.
+async fn assert_spa_is_embedded(router: &axum::Router) {
+    let (s, body) = get(router, "/_debug").await;
     assert_eq!(s, 200);
     assert!(
         body.contains("/_debug/assets/app.js"),
         "shell loads the app bundle"
     );
-    let (s, js) = get(&router, "/_debug/assets/app.js").await;
+    let (s, js) = get(router, "/_debug/assets/app.js").await;
     assert_eq!(s, 200);
     assert!(!js.is_empty(), "bundle is embedded");
-    let (s, css) = get(&router, "/_debug/assets/app.css").await;
+    let (s, css) = get(router, "/_debug/assets/app.css").await;
     assert_eq!(s, 200);
     assert!(!css.is_empty(), "styles are embedded");
+}
 
-    let (s, v) = get_json(&router, "/_debug/api/overview").await;
+async fn assert_overview_and_contracts(router: &axum::Router) {
+    let (s, v) = get_json(router, "/_debug/api/overview").await;
     assert_eq!(s, 200);
     let modules = v["modules"].as_array().expect("modules array");
     assert!(
@@ -93,7 +121,7 @@ async fn console_serves_the_spa_and_its_json_apis() -> anyhow::Result<()> {
     );
     assert_eq!(v["dlq"], 1, "overview counts the dead letter: {v}");
 
-    let (s, v) = get_json(&router, "/_debug/api/contracts").await;
+    let (s, v) = get_json(router, "/_debug/api/contracts").await;
     assert_eq!(s, 200);
     let boomer = v
         .as_array()
@@ -116,14 +144,12 @@ async fn console_serves_the_spa_and_its_json_apis() -> anyhow::Result<()> {
         serde_json::json!([]),
         "boomer reads its own event — wired; the list is always present: {v}"
     );
+}
 
-    // Delivery status lives on the outbox event, not on an inbox page (see
-    // an_outbox_event_resolves_its_deliveries).
-    let (s, _) = get(&router, "/_debug/api/inbox").await;
-    assert_eq!(s, 404);
-
-    // DLQ: the failed event with error + payload, then replay clears it.
-    let (s, v) = get_json(&router, "/_debug/api/dlq").await;
+/// DLQ: the failed event with error + payload, then replay clears it and
+/// re-stages it. Returns the cleared row id and the event id.
+async fn assert_dead_letter_replays(router: &axum::Router) -> (i64, String) {
+    let (s, v) = get_json(router, "/_debug/api/dlq").await;
     assert_eq!(s, 200);
     let row = v
         .as_array()
@@ -138,38 +164,22 @@ async fn console_serves_the_spa_and_its_json_apis() -> anyhow::Result<()> {
     let id = row["id"].as_i64().unwrap();
     let event_id = row["event_id"].as_str().unwrap().to_string();
     assert_eq!(row["source"], "boomer", "DLQ records the producer: {v}");
-    let resp = router
-        .clone()
-        .oneshot(
-            axum::http::Request::post(format!("/_debug/api/dlq/replay/{id}"))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resp.status().as_u16(), 200);
-    let (_, v) = get_json(&router, "/_debug/api/dlq").await;
+    assert_eq!(replay(router, id).await, 200);
+    let (_, v) = get_json(router, "/_debug/api/dlq").await;
     assert_eq!(v.as_array().unwrap().len(), 0, "replay cleared the row");
 
     // Replay re-staged the event — same id, relative subject — into the
     // producing module's outbox and flows through the real pipeline again.
-    let (_, outbox) = get_json(&router, "/_debug/api/outbox").await;
+    let (_, outbox) = get_json(router, "/_debug/api/outbox").await;
     let staged = outbox
         .as_array()
         .and_then(|a| a.iter().find(|r| r["event_id"] == event_id.as_str()))
         .expect("replayed event staged in the producer outbox");
     assert_eq!(staged["subject"], "debug.boom", "subject stored relative");
+    (id, event_id)
+}
 
-    // Still-failing consumer → it dead-letters again after redelivery.
-    app.drain().await?;
-    let (_, v) = get_json(&router, "/_debug/api/dlq").await;
-    let again = v
-        .as_array()
-        .and_then(|a| a.first())
-        .expect("re-dead-lettered");
-    assert_eq!(again["event_id"], event_id.as_str(), "same event id");
-
-    // Replaying a cleared id is a 404, not a silent success.
+async fn replay(router: &axum::Router, id: i64) -> u16 {
     let resp = router
         .clone()
         .oneshot(
@@ -179,9 +189,7 @@ async fn console_serves_the_spa_and_its_json_apis() -> anyhow::Result<()> {
         )
         .await
         .unwrap();
-    assert_eq!(resp.status().as_u16(), 404);
-
-    Ok(())
+    resp.status().as_u16()
 }
 
 async fn post_json(

@@ -55,8 +55,6 @@ impl<S: Send + Sync> FromRequestParts<S> for OrgScope {
     }
 }
 
-/// Fails closed: no membership row, a revoked one or a failed lookup all
-/// refuse the request.
 async fn org_guard(
     Extension(ctx): Extension<AppCtx>,
     params: axum::extract::RawPathParams,
@@ -78,26 +76,39 @@ async fn org_guard(
         tracing::error!("org_scoped route without an org_id path parameter");
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-
-    match ctx.membership_of(&org_id, &subject.id.0).await {
-        Ok(Some((role, revoked))) if !revoked => {
-            crate::telemetry::record("omale.org", &org_id);
-            let scope = OrgScope {
-                org: OrgId(org_id),
-                subject,
-                role: Role(role.unwrap_or_default()),
-            };
+    match member_scope(&ctx, org_id, subject).await {
+        Ok(scope) => {
             req.extensions_mut().insert(scope);
             next.run(req).await
         }
-        Ok(_) => (
+        Err(refusal) => refusal,
+    }
+}
+
+/// Fails closed: no membership row, a revoked one or a failed lookup all
+/// refuse the request.
+async fn member_scope(
+    ctx: &AppCtx,
+    org_id: String,
+    subject: Subject,
+) -> Result<OrgScope, Response> {
+    match ctx.membership_of(&org_id, &subject.id.0).await {
+        Ok(Some((role, revoked))) if !revoked => {
+            crate::telemetry::record("omale.org", &org_id);
+            Ok(OrgScope {
+                org: OrgId(org_id),
+                subject,
+                role: Role(role.unwrap_or_default()),
+            })
+        }
+        Ok(_) => Err((
             StatusCode::FORBIDDEN,
             axum::Json(serde_json::json!({ "error": "not_a_member" })),
         )
-            .into_response(),
+            .into_response()),
         Err(err) => {
             tracing::error!(error = %err, "membership lookup failed (failing closed)");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+            Err(StatusCode::INTERNAL_SERVER_ERROR.into_response())
         }
     }
 }

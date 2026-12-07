@@ -8,7 +8,7 @@
 mod evaluator;
 mod machine;
 
-pub use evaluator::{evaluate, waive, Measurement, QuotaStore, Reconciler};
+pub use evaluator::{evaluate, waive, Measurement, QuotaStore, Reconciler, Waiver};
 pub use machine::{
     decision, step, Decision, Effect, Grace, GracePolicy, Input, Policy, SoftPolicy, State,
 };

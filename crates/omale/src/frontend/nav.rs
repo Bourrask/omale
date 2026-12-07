@@ -192,47 +192,6 @@ pub(crate) fn validate_nav(
             paths.insert((name, e.path));
         }
     }
-    let check_meta = |n: &Nav| -> anyhow::Result<()> {
-        let p = n.path;
-        if let Some(icon) = n.icon {
-            anyhow::ensure!(
-                kebab(icon),
-                "module '{module}' nav '{p}': icon '{icon}' is not lowercase kebab-case"
-            );
-        }
-        if let Some(section) = n.section {
-            anyhow::ensure!(
-                kebab(section),
-                "module '{module}' nav '{p}': section '{section}' is not lowercase kebab-case"
-            );
-        }
-        for (locale, text) in &n.labels {
-            anyhow::ensure!(
-                locale_tag(locale),
-                "module '{module}' nav '{p}': label locale '{locale}' is not a lowercase \
-                 language tag (\"fr\", \"pt-br\")"
-            );
-            anyhow::ensure!(
-                !text.trim().is_empty(),
-                "module '{module}' nav '{p}': empty '{locale}' label"
-            );
-        }
-        if let Some(badge) = n.badge {
-            anyhow::ensure!(
-                badge.starts_with('/'),
-                "module '{module}' nav '{p}': badge '{badge}' is not a module-relative path \
-                 starting with '/'"
-            );
-        }
-        if n.requires.is_some() {
-            anyhow::ensure!(
-                !nav_requires.iter().any(|(r, _)| *r == p),
-                "module '{module}' nav '{p}': requirements given both by Nav::requires and \
-                 nav_requires"
-            );
-        }
-        Ok(())
-    };
     for n in nav {
         let p = n.path;
         let Some(kind) = n.surface else {
@@ -251,31 +210,88 @@ pub(crate) fn validate_nav(
             seen_top.insert((name, p)),
             "module '{module}' declares {name} nav metadata for '{p}' twice"
         );
-        check_meta(n)?;
+        check_nav_meta(module, n, nav_requires)?;
         for c in &n.children {
-            let cp = c.path;
-            anyhow::ensure!(
-                c.surface.is_none() && c.label.is_some_and(|l| !l.trim().is_empty()),
-                "module '{module}' nav '{cp}': a child is a Nav::page with a non-empty label"
-            );
-            anyhow::ensure!(
-                cp.starts_with('/'),
-                "module '{module}' nav '{cp}': a child path starts with '/'"
-            );
-            anyhow::ensure!(
-                c.children.is_empty(),
-                "module '{module}' nav '{cp}': children are one level deep"
-            );
-            anyhow::ensure!(
-                c.section.is_none(),
-                "module '{module}' nav '{cp}': a section applies to top-level entries only"
-            );
-            anyhow::ensure!(
-                paths.insert((name, cp)),
-                "module '{module}' nav '{cp}': the {name} surface already has a nav entry there"
-            );
-            check_meta(c)?;
+            check_nav_child(module, c, name, &mut paths)?;
+            check_nav_meta(module, c, nav_requires)?;
         }
+    }
+    Ok(())
+}
+
+/// `paths` holds the surface's nav paths so far; the child's is added.
+fn check_nav_child<'a>(
+    module: &str,
+    c: &'a Nav,
+    surface: &'a str,
+    paths: &mut std::collections::BTreeSet<(&'a str, &'a str)>,
+) -> anyhow::Result<()> {
+    let cp = c.path;
+    anyhow::ensure!(
+        c.surface.is_none() && c.label.is_some_and(|l| !l.trim().is_empty()),
+        "module '{module}' nav '{cp}': a child is a Nav::page with a non-empty label"
+    );
+    anyhow::ensure!(
+        cp.starts_with('/'),
+        "module '{module}' nav '{cp}': a child path starts with '/'"
+    );
+    anyhow::ensure!(
+        c.children.is_empty(),
+        "module '{module}' nav '{cp}': children are one level deep"
+    );
+    anyhow::ensure!(
+        c.section.is_none(),
+        "module '{module}' nav '{cp}': a section applies to top-level entries only"
+    );
+    anyhow::ensure!(
+        paths.insert((surface, cp)),
+        "module '{module}' nav '{cp}': the {surface} surface already has a nav entry there"
+    );
+    Ok(())
+}
+
+fn check_nav_meta(
+    module: &str,
+    n: &Nav,
+    nav_requires: &[(&'static str, Requirements)],
+) -> anyhow::Result<()> {
+    let p = n.path;
+    if let Some(icon) = n.icon {
+        anyhow::ensure!(
+            kebab(icon),
+            "module '{module}' nav '{p}': icon '{icon}' is not lowercase kebab-case"
+        );
+    }
+    if let Some(section) = n.section {
+        anyhow::ensure!(
+            kebab(section),
+            "module '{module}' nav '{p}': section '{section}' is not lowercase kebab-case"
+        );
+    }
+    for (locale, text) in &n.labels {
+        anyhow::ensure!(
+            locale_tag(locale),
+            "module '{module}' nav '{p}': label locale '{locale}' is not a lowercase \
+             language tag (\"fr\", \"pt-br\")"
+        );
+        anyhow::ensure!(
+            !text.trim().is_empty(),
+            "module '{module}' nav '{p}': empty '{locale}' label"
+        );
+    }
+    if let Some(badge) = n.badge {
+        anyhow::ensure!(
+            badge.starts_with('/'),
+            "module '{module}' nav '{p}': badge '{badge}' is not a module-relative path \
+             starting with '/'"
+        );
+    }
+    if n.requires.is_some() {
+        anyhow::ensure!(
+            !nav_requires.iter().any(|(r, _)| *r == p),
+            "module '{module}' nav '{p}': requirements given both by Nav::requires and \
+             nav_requires"
+        );
     }
     Ok(())
 }

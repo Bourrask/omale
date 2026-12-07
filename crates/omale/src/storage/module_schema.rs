@@ -143,6 +143,15 @@ async fn rollback_migrator(
     }))
 }
 
+/// What every module of one boot is provisioned with.
+#[derive(Clone, Copy)]
+pub(crate) struct Provisioning<'a> {
+    pub(crate) owner: &'a PgPool,
+    pub(crate) database_url: &'a str,
+    pub(crate) sizing: PoolSizing,
+    pub(crate) inspect: bool,
+}
+
 pub(crate) struct ModuleSpec<'a> {
     pub(crate) name: &'static str,
     pub(crate) migrator: Option<&'a sqlx::migrate::Migrator>,
@@ -153,11 +162,8 @@ pub(crate) struct ModuleSpec<'a> {
 /// makes row-level security bite: superusers and table owners bypass
 /// policies.
 pub(crate) async fn provision_module(
-    owner: &PgPool,
-    database_url: &str,
+    env: &Provisioning<'_>,
     spec: ModuleSpec<'_>,
-    sizing: PoolSizing,
-    inspect: bool,
     wiring: Arc<crate::events::wiring::Wiring>,
     metrics: crate::metrics::HostMetrics,
 ) -> anyhow::Result<Arc<ModuleRuntime>> {
@@ -166,6 +172,12 @@ pub(crate) async fn provision_module(
         migrator,
         org_tables,
     } = spec;
+    let Provisioning {
+        owner,
+        database_url,
+        sizing,
+        inspect,
+    } = *env;
     let schema = schema_for(name);
     let owner_opts: PgConnectOptions = database_url.parse()?;
     let database = owner_opts.get_database().unwrap_or("postgres").to_string();
@@ -179,7 +191,8 @@ pub(crate) async fn provision_module(
         None => {}
     }
     grant_schema(owner, &schema, &role, org_tables).await?;
-    let pool = module_pool(&owner_opts, &role, &password, &schema, sizing, inspect).await?;
+    let login = owner_opts.clone().username(&role).password(&password);
+    let pool = module_pool(login, &schema, sizing, inspect).await?;
     Ok(Arc::new(ModuleRuntime {
         name,
         schema,
@@ -390,21 +403,15 @@ async fn grant_schema(
 }
 
 async fn module_pool(
-    owner_opts: &PgConnectOptions,
-    role: &str,
-    password: &str,
+    login: PgConnectOptions,
     schema: &str,
     sizing: PoolSizing,
     inspect: bool,
 ) -> anyhow::Result<PgPool> {
-    let opts = owner_opts
-        .clone()
-        .username(role)
-        .password(password)
-        .options([
-            ("search_path", format!("\"{schema}\",public").as_str()),
-            ("client_min_messages", "warning"),
-        ]);
+    let opts = login.options([
+        ("search_path", format!("\"{schema}\",public").as_str()),
+        ("client_min_messages", "warning"),
+    ]);
     // An inspection writes nothing through a module; only the reconciler's
     // rolled-back plan transaction opts back in.
     let opts = if inspect {

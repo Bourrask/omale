@@ -11,7 +11,7 @@ use aide::axum::ApiRouter;
 use super::app_ctx::AppCtx;
 use super::{Host, NoGate};
 use crate::entitlement::Requirements;
-use crate::events::{DeliverFn, Necessity, SnapshotFn};
+use crate::events::{Contract, DeliverFn, Necessity, SnapshotFn};
 use crate::frontend::Frontend;
 use crate::module::ops::ErasedOp;
 use crate::module::{Module, ModuleCtx, ModuleRuntime};
@@ -86,108 +86,99 @@ impl Host<NoGate> {
     pub fn module<M: Module>(mut self, module: M) -> Self {
         let module = Arc::new(module);
         let name = module.name();
-        let migrator = module.migrator();
-        let org_tables = module.org_tables();
-        let requirements = module.requires();
-        let nav_requires = module.nav_requires();
-        let widgets = module.widgets();
-        let boot = module.boot();
-        let nav = module.nav();
         let contract = module.contract();
-        let produces = contract.produces.clone();
-        let produces_schemas = contract.produces_schemas.clone();
-        let trust = contract.trust.clone();
-        let consumer_meta: Vec<ConsumerMeta> = contract
-            .consumers
-            .iter()
-            .map(|c| ConsumerMeta {
-                subject: c.subject,
-                necessity: c.necessity,
-                replica: c.replica,
-            })
-            .collect();
-        let snapshot_subjects: Vec<&'static str> =
-            contract.snapshots.iter().map(|s| s.subject).collect();
-        let mount_at_root = module.mount_at_root();
-        let frontend = module.frontend();
-        let ops = module
-            .ops()
-            .into_iter()
-            .map(|op| crate::module::ops::erase::<M>(name, op))
-            .collect();
-        let schedules = module
-            .schedules()
-            .into_iter()
-            .map(|s| crate::schedule::erase::<M>(s))
-            .collect();
-        let declared =
-            crate::declared::erase::<M>(name, module.declared()).map_err(|e| e.to_string());
-
-        let bind: BindFn = Box::new(move |rt, ctx, config_section| {
-            Box::pin(async move {
-                // Config must be set before routes()/start() read it; a bad
-                // section fails the boot, naming the module.
-                let config: M::Config = crate::config::section_into(name, config_section)?;
-                let _ = rt.config.set(Arc::new(config));
-                let mc = ModuleCtx::<M>::__from_runtime(rt.clone());
-                let router = module.routes(&mc);
-                let operator_router = module.operator_routes(&mc);
-                // A read-only inspection runs `inspect`, not `start`: start
-                // hooks write (seeding, sweeps, publishing).
-                if ctx.inner.inspect {
-                    module.inspect(&mc, &ctx).await?;
-                } else {
-                    module.start(&mc, &ctx).await?;
-                }
-                let any: Arc<dyn Any + Send + Sync> = module.clone();
-                let consumers = contract
-                    .consumers
-                    .into_iter()
-                    .map(|c| BoundDelivery {
-                        subject: c.subject.to_string(),
-                        deliver: (c.binder)(any.clone(), rt.clone()),
-                        replica: c.replica,
-                    })
-                    .collect();
-                let snapshots = contract
-                    .snapshots
-                    .into_iter()
-                    .map(|s| BoundSnapshot {
-                        subject: s.subject.to_string(),
-                        schema_version: s.schema_version,
-                        snapshot: (s.binder)(any.clone(), rt.clone()),
-                    })
-                    .collect();
-                Ok(ModuleSetup {
-                    router,
-                    operator_router,
-                    consumers,
-                    snapshots,
-                })
-            })
-        });
-
         self.modules.push(PendingModule {
             name,
-            migrator,
-            org_tables,
-            requirements,
-            nav_requires,
-            widgets,
-            boot,
-            nav,
-            produces,
-            produces_schemas,
-            trust,
-            consumer_meta,
-            snapshot_subjects,
-            mount_at_root,
-            frontend,
-            ops,
-            schedules,
-            declared,
-            bind: Some(bind),
+            migrator: module.migrator(),
+            org_tables: module.org_tables(),
+            requirements: module.requires(),
+            nav_requires: module.nav_requires(),
+            widgets: module.widgets(),
+            boot: module.boot(),
+            nav: module.nav(),
+            produces: contract.produces.clone(),
+            produces_schemas: contract.produces_schemas.clone(),
+            trust: contract.trust.clone(),
+            consumer_meta: contract
+                .consumers
+                .iter()
+                .map(|c| ConsumerMeta {
+                    subject: c.subject,
+                    necessity: c.necessity,
+                    replica: c.replica,
+                })
+                .collect(),
+            snapshot_subjects: contract.snapshots.iter().map(|s| s.subject).collect(),
+            mount_at_root: module.mount_at_root(),
+            frontend: module.frontend(),
+            ops: module
+                .ops()
+                .into_iter()
+                .map(|op| crate::module::ops::erase::<M>(name, op))
+                .collect(),
+            schedules: module
+                .schedules()
+                .into_iter()
+                .map(|s| crate::schedule::erase::<M>(s))
+                .collect(),
+            declared: crate::declared::erase::<M>(name, module.declared())
+                .map_err(|e| e.to_string()),
+            bind: Some(bind_fn(module, contract)),
         });
         self
     }
+}
+
+fn bind_fn<M: Module>(module: Arc<M>, contract: Contract) -> BindFn {
+    Box::new(move |rt, ctx, config_section| {
+        Box::pin(setup(module, contract, rt, ctx, config_section))
+    })
+}
+
+async fn setup<M: Module>(
+    module: Arc<M>,
+    contract: Contract,
+    rt: Arc<ModuleRuntime>,
+    ctx: AppCtx,
+    config_section: Option<serde_json::Value>,
+) -> anyhow::Result<ModuleSetup> {
+    // Config must be set before routes()/start() read it; a bad section fails
+    // the boot, naming the module.
+    let config: M::Config = crate::config::section_into(module.name(), config_section)?;
+    let _ = rt.config.set(Arc::new(config));
+    let mc = ModuleCtx::<M>::__from_runtime(rt.clone());
+    let router = module.routes(&mc);
+    let operator_router = module.operator_routes(&mc);
+    // A read-only inspection runs `inspect`, not `start`: start hooks write
+    // (seeding, sweeps, publishing).
+    if ctx.inner.inspect {
+        module.inspect(&mc, &ctx).await?;
+    } else {
+        module.start(&mc, &ctx).await?;
+    }
+    let any: Arc<dyn Any + Send + Sync> = module.clone();
+    let consumers = contract
+        .consumers
+        .into_iter()
+        .map(|c| BoundDelivery {
+            subject: c.subject.to_string(),
+            deliver: (c.binder)(any.clone(), rt.clone()),
+            replica: c.replica,
+        })
+        .collect();
+    let snapshots = contract
+        .snapshots
+        .into_iter()
+        .map(|s| BoundSnapshot {
+            subject: s.subject.to_string(),
+            schema_version: s.schema_version,
+            snapshot: (s.binder)(any.clone(), rt.clone()),
+        })
+        .collect();
+    Ok(ModuleSetup {
+        router,
+        operator_router,
+        consumers,
+        snapshots,
+    })
 }

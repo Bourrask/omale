@@ -7,12 +7,15 @@ import type { NavBadge } from "./types";
 export function useNavBadges(urls: readonly string[], intervalMs: number = BADGE_REFRESH_MS): Record<string, NavBadge> {
   const key = [...new Set(urls)].sort().join("\n");
   const [badges, setBadges] = useState<Record<string, NavBadge>>({});
+  // An empty list drops every badge at once, without waiting on an effect.
+  const [prevKey, setPrevKey] = useState(key);
+  if (key !== prevKey) {
+    setPrevKey(key);
+    if (!key) setBadges({});
+  }
   useEffect(() => {
-    const list = key ? key.split("\n") : [];
-    if (list.length === 0) {
-      setBadges({});
-      return;
-    }
+    if (!key) return;
+    const list = key.split("\n");
     let live = true;
     const load = () =>
       void fetchBadges(list).then((got) => {

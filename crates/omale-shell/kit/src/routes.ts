@@ -17,23 +17,9 @@ export function matchRoute(keys: Iterable<string>, location: string): RouteMatch
   let best: (RouteMatch & { len: number; literals: number }) | undefined;
   for (const key of keys) {
     const ks = segments(key);
-    if (ks.length > loc.length) continue;
-    const params: Record<string, string> = {};
-    let literals = 0;
-    let ok = true;
-    for (let i = 0; i < ks.length; i++) {
-      const k = ks[i]!;
-      const l = loc[i]!;
-      if (k.startsWith(":")) {
-        params[k.slice(1)] = decodeSegment(l);
-      } else if (k === l) {
-        literals++;
-      } else {
-        ok = false;
-        break;
-      }
-    }
-    if (!ok) continue;
+    const hit = matchSegments(ks, loc);
+    if (!hit) continue;
+    const { params, literals } = hit;
     if (!best || ks.length > best.len || (ks.length === best.len && literals > best.literals)) {
       const rest = loc.slice(ks.length);
       best = { key, params, rest: rest.length ? `/${rest.join("/")}` : "", len: ks.length, literals };
@@ -42,6 +28,23 @@ export function matchRoute(keys: Iterable<string>, location: string): RouteMatch
   if (!best) return undefined;
   const { key, params, rest } = best;
   return { key, params, rest };
+}
+
+function matchSegments(
+  ks: string[],
+  loc: string[],
+): { params: Record<string, string>; literals: number } | undefined {
+  if (ks.length > loc.length) return undefined;
+  const params: Record<string, string> = {};
+  let literals = 0;
+  for (let i = 0; i < ks.length; i++) {
+    const k = ks[i]!;
+    const l = loc[i]!;
+    if (k.startsWith(":")) params[k.slice(1)] = decodeSegment(l);
+    else if (k === l) literals++;
+    else return undefined;
+  }
+  return { params, literals };
 }
 
 function decodeSegment(s: string): string {

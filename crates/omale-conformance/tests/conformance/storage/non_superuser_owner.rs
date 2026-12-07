@@ -180,6 +180,14 @@ async fn ledger_append(
 }
 
 async fn exercise(app: &omale::testing::TestApp, owner: &str, round: i64) -> anyhow::Result<()> {
+    assert_pipeline_delivers(app, round).await?;
+    assert_scoped_reads_and_appends(app, round).await?;
+    assert_isolation_holds(app, owner).await?;
+    assert_ops_and_metrics_work(app).await
+}
+
+/// Grants and events flow through the module roles.
+async fn assert_pipeline_delivers(app: &omale::testing::TestApp, round: i64) -> anyhow::Result<()> {
     grant_cap(&app.module_ctx::<Biller>("biller"), "alice", 5 + round).await?;
     produce_ping(&app.module_ctx::<Pinger>("pinger"), round).await?;
     note_secret(&app.module_ctx::<Vault>("vault"), "acme", "s").await?;
@@ -200,10 +208,21 @@ async fn exercise(app: &omale::testing::TestApp, owner: &str, round: i64) -> any
         0,
         "the relay drained the outbox"
     );
+    Ok(())
+}
+
+/// RLS-scoped reads and event-sourced appends work as the module roles.
+async fn assert_scoped_reads_and_appends(
+    app: &omale::testing::TestApp,
+    round: i64,
+) -> anyhow::Result<()> {
     assert_eq!(secrets(app, "acme").await?, round + 1);
     assert_eq!(secrets(app, "globex").await?, 0, "RLS scopes the read");
     ledger_append(app, "s/1", round).await?;
+    Ok(())
+}
 
+async fn assert_isolation_holds(app: &omale::testing::TestApp, owner: &str) -> anyhow::Result<()> {
     // FORCE row level security: table ownership must not bypass it.
     let err = app
         .as_module_org(
@@ -238,7 +257,10 @@ async fn exercise(app: &omale::testing::TestApp, owner: &str, round: i64) -> any
         .await
         .expect_err("a module role must not assume the owner");
     assert!(err.to_string().contains("permission denied"), "{err}");
+    Ok(())
+}
 
+async fn assert_ops_and_metrics_work(app: &omale::testing::TestApp) -> anyhow::Result<()> {
     app.run_op("config", "apply", OpArgs::parse(&[])).await?;
 
     let (status, _, body) = app.operator_get_raw_headers("/metrics", &[]).await?;

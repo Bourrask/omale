@@ -80,7 +80,7 @@ export interface Remote {
   routes: Record<string, ComponentType<RemoteProps>>;
   /** Keyed by the names declared in `Module::widgets`. A widget-only remote
    *  may omit `routes`. */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each widget declares its own props; RemoteWidget passes the caller's through unchecked
   widgets?: Record<string, ComponentType<WidgetProps<any>>>;
   /** Catch-all page. */
   page?: ComponentType<RemoteProps>;

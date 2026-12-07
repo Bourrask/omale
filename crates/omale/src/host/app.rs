@@ -180,47 +180,65 @@ impl App {
         // still enqueue waits in the outbox for it. Schedules need no drain: a
         // stale claim is taken over.
         let stopping = shutdown_signal(stop);
-        let relays_stopped = {
-            let (fleet, stopping) = (self.relay_fleet.clone(), stopping.clone());
-            async move {
-                stopping.wait().await;
-                fleet.stop().await;
-                Ok::<(), std::io::Error>(())
-            }
-        };
-        tracing::info!(addr = %self.addr, "omale host listening");
-        let app = axum::serve(
+        let relays_stopped = stop_relays_on(self.relay_fleet.clone(), stopping.clone());
+        let app = serve_listener(
+            "omale host",
+            self.addr,
             listener,
-            self.router
-                .into_make_service_with_connect_info::<std::net::SocketAddr>(),
-        )
-        .with_graceful_shutdown(stopping.clone().wait());
+            self.router,
+            stopping.clone(),
+        );
         let Some((operator_addr, operator_listener)) = operator_listener else {
-            let mut unserved: Vec<&str> = self.operator_modules.clone();
-            if extra.is_some() {
-                unserved.push("extra operator routes");
-            }
-            if !unserved.is_empty() {
-                tracing::warn!(
-                    surfaces = %unserved.join(","),
-                    "operator surface NOT served: no operator address is configured (set \
-                     OMALE_OPERATOR_ADDR or .operator_addr(...))"
-                );
-            }
-            tokio::try_join!(app.into_future(), relays_stopped)?;
+            warn_operator_unserved(&self.operator_modules, extra.is_some());
+            tokio::try_join!(app, relays_stopped)?;
             return Ok(());
         };
-        tracing::info!(addr = %operator_addr, "omale operator listening");
-        let operator = axum::serve(
+        let operator = serve_listener(
+            "omale operator",
+            operator_addr,
             operator_listener,
-            self.operator
-                .finish(extra)
-                .into_make_service_with_connect_info::<std::net::SocketAddr>(),
-        )
-        .with_graceful_shutdown(stopping.wait());
+            self.operator.finish(extra),
+            stopping,
+        );
         // Either listener failing stops the host.
-        tokio::try_join!(app.into_future(), operator.into_future(), relays_stopped)?;
+        tokio::try_join!(app, operator, relays_stopped)?;
         Ok(())
+    }
+}
+
+fn serve_listener(
+    what: &'static str,
+    addr: std::net::SocketAddr,
+    listener: tokio::net::TcpListener,
+    router: axum::Router,
+    stopping: Stopping,
+) -> futures::future::BoxFuture<'static, std::io::Result<()>> {
+    tracing::info!(%addr, "{what} listening");
+    let serve = axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(stopping.wait());
+    Box::pin(serve.into_future())
+}
+
+async fn stop_relays_on(fleet: RelayFleet, stopping: Stopping) -> std::io::Result<()> {
+    stopping.wait().await;
+    fleet.stop().await;
+    Ok(())
+}
+
+fn warn_operator_unserved(operator_modules: &[&'static str], extra: bool) {
+    let mut unserved = operator_modules.to_vec();
+    if extra {
+        unserved.push("extra operator routes");
+    }
+    if !unserved.is_empty() {
+        tracing::warn!(
+            surfaces = %unserved.join(","),
+            "operator surface NOT served: no operator address is configured (set \
+             OMALE_OPERATOR_ADDR or .operator_addr(...))"
+        );
     }
 }
 

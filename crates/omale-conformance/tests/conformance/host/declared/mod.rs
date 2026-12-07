@@ -7,6 +7,8 @@ use omale::declared::{Action, Plan};
 use omale::{DevAuthenticator, Host, OpArgs, Open};
 use omale_conformance::declared::{Rack, Shelf, ShelfChanged, TagSpec};
 
+mod restarts;
+
 const BASE: &str = r#"
 [shelf.declared.tag.urgent]
 label = "Urgent"
@@ -516,31 +518,8 @@ async fn config_dir_files_and_duplicates() -> anyhow::Result<()> {
 async fn later_config_dirs_overlay_earlier_ones() -> anyhow::Result<()> {
     let root = std::env::temp_dir().join(format!("omale-declared-{}", uuid::Uuid::new_v4()));
     let (a, b) = (root.join("a"), root.join("b"));
-    std::fs::create_dir_all(&a)?;
-    std::fs::create_dir_all(b.join("bodies"))?;
-    std::fs::write(
-        a.join("10-tags.toml"),
-        "[shelf.declared.tag.urgent]\nlabel = \"U\"\n\n[shelf.declared.tag.later]\nlabel = \"L\"\n",
-    )?;
-    // Sorts before `a`'s file by name: directories still read in order.
-    std::fs::write(
-        b.join("05-lists.toml"),
-        "[shelf.declared.list.inbox]\nname = \"I\"\ntags = [\"shelf:tag/urgent\"]\nbody_file = \"bodies/inbox.txt\"\n",
-    )?;
-    std::fs::write(b.join("bodies/inbox.txt"), "from b")?;
-    // Amends `a`'s tag: one field added, the other kept.
-    std::fs::write(
-        b.join("06-amend.toml"),
-        "[shelf.declared.tag.urgent]\ncolor = \"red\"\n",
-    )?;
-    let host = |dirs: Vec<std::path::PathBuf>| {
-        Host::new()
-            .module(Shelf::default())
-            .authenticator(DevAuthenticator::default())
-            .entitlement(Open)
-            .config_dirs(dirs)
-    };
-    let app = omale::testing::spawn(host(vec![a.clone(), b.clone()])).await?;
+    write_layers(&a, &b)?;
+    let app = omale::testing::spawn(layered_host(vec![a.clone(), b.clone()])).await?;
     let plan = app.app().declared_plan(None, None).await?;
     let origin = |key: &str| {
         plan.changes
@@ -565,6 +544,58 @@ async fn later_config_dirs_overlay_earlier_ones() -> anyhow::Result<()> {
         plan.render()
     );
     app.app().declared_apply(None).await?;
+    assert_layers_merged(&app).await?;
+
+    std::fs::write(
+        b.join("07-dup.toml"),
+        "[shelf.declared.tag.fresh]\nlabel = \"F\"\n",
+    )?;
+    std::fs::write(
+        b.join("08-dup.toml"),
+        "[shelf.declared.tag.fresh]\nlabel = \"G\"\n",
+    )?;
+    let err = omale::testing::spawn(layered_host(vec![a.clone(), b.clone()]))
+        .await
+        .err()
+        .expect("boot must fail")
+        .to_string();
+    assert!(
+        err.contains("07-dup.toml") && err.contains("08-dup.toml"),
+        "{err}"
+    );
+    std::fs::remove_dir_all(&root)?;
+    Ok(())
+}
+
+fn layered_host(dirs: Vec<std::path::PathBuf>) -> Host<omale::Gated> {
+    Host::new()
+        .module(Shelf::default())
+        .authenticator(DevAuthenticator::default())
+        .entitlement(Open)
+        .config_dirs(dirs)
+}
+
+fn write_layers(a: &std::path::Path, b: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(a)?;
+    std::fs::create_dir_all(b.join("bodies"))?;
+    std::fs::write(
+        a.join("10-tags.toml"),
+        "[shelf.declared.tag.urgent]\nlabel = \"U\"\n\n[shelf.declared.tag.later]\nlabel = \"L\"\n",
+    )?;
+    // Sorts before `a`'s file by name: directories still read in order.
+    std::fs::write(
+        b.join("05-lists.toml"),
+        "[shelf.declared.list.inbox]\nname = \"I\"\ntags = [\"shelf:tag/urgent\"]\nbody_file = \"bodies/inbox.txt\"\n",
+    )?;
+    std::fs::write(b.join("bodies/inbox.txt"), "from b")?;
+    // Amends `a`'s tag: one field added, the other kept.
+    std::fs::write(
+        b.join("06-amend.toml"),
+        "[shelf.declared.tag.urgent]\ncolor = \"red\"\n",
+    )
+}
+
+async fn assert_layers_merged(app: &omale::testing::TestApp) -> anyhow::Result<()> {
     let mc = app.module_ctx::<Shelf>("shelf");
     let mut tx = mc.tx().await?;
     let (label, color): (String, Option<String>) =
@@ -582,25 +613,6 @@ async fn later_config_dirs_overlay_earlier_ones() -> anyhow::Result<()> {
         exported.contains("color = \"red\"") && exported.contains("label = \"U\""),
         "{exported}"
     );
-
-    std::fs::write(
-        b.join("07-dup.toml"),
-        "[shelf.declared.tag.fresh]\nlabel = \"F\"\n",
-    )?;
-    std::fs::write(
-        b.join("08-dup.toml"),
-        "[shelf.declared.tag.fresh]\nlabel = \"G\"\n",
-    )?;
-    let err = omale::testing::spawn(host(vec![a.clone(), b.clone()]))
-        .await
-        .err()
-        .expect("boot must fail")
-        .to_string();
-    assert!(
-        err.contains("07-dup.toml") && err.contains("08-dup.toml"),
-        "{err}"
-    );
-    std::fs::remove_dir_all(&root)?;
     Ok(())
 }
 
@@ -677,254 +689,6 @@ async fn config_ops_are_built_in() -> anyhow::Result<()> {
     .err()
     .expect("boot must fail");
     assert!(err.to_string().contains("reserved"), "{err}");
-    Ok(())
-}
-
-fn boot_host(toml: &str) -> Host<omale::Gated> {
-    host(&format!("[host]\napply_declared = \"boot\"\n{toml}"))
-}
-
-async fn managed_count(app: &omale::testing::TestApp, key: &str) -> anyhow::Result<i64> {
-    let mc = app.module_ctx::<Shelf>("shelf");
-    let mut tx = mc.tx().await?;
-    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM _omale_declared WHERE key = $1")
-        .bind(key)
-        .fetch_one(tx.conn())
-        .await?;
-    Ok(n)
-}
-
-/// A boot apply acts on whatever files the booting replica sees — an old pod
-/// in a rolling deploy, a ConfigMap mounted at the wrong path. It never
-/// deletes or orphans: removals wait for an explicit `op config apply`.
-#[tokio::test]
-async fn boot_apply_defers_removals() -> anyhow::Result<()> {
-    let first = omale::testing::spawn(boot_host(&format!(
-        "{BASE}\n[shelf.declared.tag.temp]\nlabel = \"Temp\"\nprune = true\n"
-    )))
-    .await?;
-    assert_eq!(count(&first, "tags").await?, 3);
-    let url = first.database_url();
-
-    let second = omale::testing::spawn_on(boot_host(BASE), &url).await?;
-    assert_eq!(
-        count(&second, "tags").await?,
-        3,
-        "a boot apply never deletes"
-    );
-    assert_eq!(managed_count(&second, "temp").await?, 1, "nor orphans");
-    let plan = second.app().declared_plan(None, None).await?;
-    assert_eq!(
-        actions(&plan),
-        vec![("tag".into(), "temp".into(), Action::Delete)]
-    );
-    second.app().declared_apply(None).await?;
-    assert_eq!(count(&second, "tags").await?, 2, "explicit apply removes");
-    Ok(())
-}
-
-/// A missing config must not read as "delete everything managed": the boot
-/// apply leaves such a module alone.
-#[tokio::test]
-async fn boot_apply_without_config_touches_nothing() -> anyhow::Result<()> {
-    let first = omale::testing::spawn(host(BASE)).await?;
-    first.app().declared_apply(None).await?;
-    let url = first.database_url();
-    let second = omale::testing::spawn_on(boot_host(""), &url).await?;
-    assert_eq!(count(&second, "_omale_declared").await?, 3);
-    assert_eq!(count(&second, "tags").await?, 2);
-    Ok(())
-}
-
-/// Files older than the last applied ones never overwrite them (an old pod
-/// restarting mid-rollout).
-#[tokio::test]
-async fn an_older_generation_never_overwrites_a_newer_one() -> anyhow::Result<()> {
-    let at = |generation: u32, label: &str| {
-        host(&format!(
-            "[host]\napply_declared = \"boot\"\ndeclared_generation = {generation}\n\
-             [shelf.declared.tag.urgent]\nlabel = \"{label}\"\n"
-        ))
-    };
-    let first = omale::testing::spawn(at(2, "New")).await?;
-    let url = first.database_url();
-    let label = |app: &omale::testing::TestApp| {
-        let mc = app.module_ctx::<Shelf>("shelf");
-        async move {
-            let mut tx = mc.tx().await?;
-            let (l,): (String,) = sqlx::query_as("SELECT label FROM tags WHERE key = 'urgent'")
-                .fetch_one(tx.conn())
-                .await?;
-            anyhow::Ok(l)
-        }
-    };
-    let old = omale::testing::spawn_on(at(1, "Old"), &url).await?;
-    assert_eq!(label(&old).await?, "New", "an older boot apply stands down");
-    let err = old.app().declared_apply(None).await.expect_err("refused");
-    assert!(
-        err.to_string().contains("generation 1") && err.to_string().contains("generation 2"),
-        "{err}"
-    );
-    let newer = omale::testing::spawn_on(at(3, "Newer"), &url).await?;
-    assert_eq!(label(&newer).await?, "Newer");
-    Ok(())
-}
-
-fn with_defaults(toml: &str, old_label: &str) -> Host<omale::Gated> {
-    let tag = |l: &str| TagSpec {
-        label: l.into(),
-        color: None,
-    };
-    Host::new()
-        .module(Shelf {
-            default_tags: vec![("new".into(), tag("New")), ("old".into(), tag(old_label))],
-        })
-        .authenticator(DevAuthenticator::default())
-        .entitlement(Open)
-        .config_toml(toml)
-}
-
-/// Product defaults are written by the host at boot (modules never seed
-/// the framework's bookkeeping themselves), and a default dropped with
-/// `defaults = false` stays dropped across restarts.
-#[tokio::test]
-async fn dropped_defaults_stay_dropped() -> anyhow::Result<()> {
-    let first = omale::testing::spawn(with_defaults("", "Old")).await?;
-    assert_eq!(count(&first, "tags").await?, 2, "defaults written at boot");
-    let plan = first.app().declared_plan(None, None).await?;
-    assert_eq!(plan.pending().count(), 0, "{}", plan.render());
-    let url = first.database_url();
-
-    let drop = "[shelf.declared.tag]\ndefaults = false\n";
-    let second = omale::testing::spawn_on(with_defaults(drop, "Old"), &url).await?;
-    let plan = second.app().declared_plan(None, None).await?;
-    let mut got = actions(&plan);
-    got.sort();
-    assert_eq!(
-        got,
-        vec![
-            ("tag".into(), "new".into(), Action::Delete),
-            ("tag".into(), "old".into(), Action::Delete),
-        ],
-        "untouched defaults go without prune"
-    );
-    second.app().declared_apply(None).await?;
-    assert_eq!(count(&second, "tags").await?, 0);
-
-    let third = omale::testing::spawn_on(with_defaults(drop, "Old"), &url).await?;
-    assert_eq!(count(&third, "tags").await?, 0, "no default comes back");
-    let plan = third.app().declared_plan(None, None).await?;
-    assert_eq!(plan.pending().count(), 0, "{}", plan.render());
-    Ok(())
-}
-
-/// Inspection ops boot read-only: no migration, no `start()`, no default
-/// written, and pending migrations are refused rather than run.
-#[tokio::test]
-async fn the_inspection_boot_writes_nothing() -> anyhow::Result<()> {
-    let first = omale::testing::spawn(with_defaults("", "Old")).await?;
-    assert_eq!(count(&first, "boots").await?, 1);
-    let url = first.database_url();
-
-    let inspect =
-        omale::testing::spawn_on(with_defaults("", "Older").op_mode(true).inspect(true), &url)
-            .await?;
-    assert_eq!(count(&inspect, "boots").await?, 1, "no start()");
-    let plan = inspect.app().declared_plan(None, None).await?;
-    assert_eq!(
-        actions(&plan),
-        vec![("tag".into(), "old".into(), Action::Update)],
-        "a changed default is planned, not written"
-    );
-    inspect.app().declared_export(None, None, true).await?;
-    assert_eq!(count(&inspect, "boots").await?, 1);
-    let mc = inspect.module_ctx::<Shelf>("shelf");
-    assert!(
-        sqlx::query("INSERT INTO boots DEFAULT VALUES")
-            .execute(mc.pool())
-            .await
-            .is_err(),
-        "the module's pool is read-only during an inspection"
-    );
-
-    let other = omale::testing::spawn(
-        Host::new()
-            .module(Rack)
-            .authenticator(DevAuthenticator::default())
-            .entitlement(Open),
-    )
-    .await?;
-    let err = omale::testing::spawn_on(
-        host(BASE).op_mode(true).inspect(true),
-        &other.database_url(),
-    )
-    .await
-    .err()
-    .expect("pending migrations refuse the inspection")
-    .to_string();
-    assert!(err.contains("shelf") && err.contains("migration"), "{err}");
-    Ok(())
-}
-
-/// Adopting goes through the kind even when the database already matches:
-/// module-side flags (a "managed" bit of its own) get set, and the plan
-/// right after is empty.
-#[tokio::test]
-async fn adopt_goes_through_the_kind() -> anyhow::Result<()> {
-    let first = omale::testing::spawn(host("")).await?;
-    first
-        .req(
-            "PUT",
-            "/shelf/tags/handmade",
-            Some("u"),
-            Some(serde_json::json!({"label": "Mine"})),
-        )
-        .await?;
-    let exported = first.app().declared_export(None, None, false).await?;
-    let second = omale::testing::spawn_on(host(&exported), &first.database_url()).await?;
-    second.app().declared_apply(None).await?;
-    let events = second.staged::<ShelfChanged>().await?;
-    assert!(
-        events
-            .iter()
-            .any(|e| e.key == "handmade" && e.op == "update"),
-        "{events:?}"
-    );
-    let plan = second.app().declared_plan(None, None).await?;
-    assert_eq!(plan.pending().count(), 0, "{}", plan.render());
-    Ok(())
-}
-
-/// A boot apply failing on database state rolls that module back and keeps
-/// serving: a bad config cannot take the deployment down.
-#[tokio::test]
-async fn a_failing_boot_apply_keeps_serving() -> anyhow::Result<()> {
-    let first = omale::testing::spawn(host("")).await?;
-    let (status, _) = first
-        .req(
-            "PUT",
-            "/shelf/tags/mine",
-            Some("u"),
-            Some(serde_json::json!({"label": "Urgent"})),
-        )
-        .await?;
-    assert_eq!(status, 200);
-    let url = first.database_url();
-
-    let planned = omale::testing::spawn_on(host(BASE), &url).await?;
-    let plan = planned.app().declared_plan(None, None).await?;
-    let urgent = plan.changes.iter().find(|c| c.key == "urgent").unwrap();
-    assert!(urgent.error.is_some(), "{}", plan.render());
-    assert!(plan.render().contains("fails"), "{}", plan.render());
-
-    let second = omale::testing::spawn_on(boot_host(BASE), &url).await?;
-    assert_eq!(count(&second, "tags").await?, 1, "module rolled back");
-    let snap = second.ctx().metrics().snapshot().await?;
-    assert_eq!(
-        snap.value("omale_declared_apply_failed", &[("module", "shelf")]),
-        Some(1.0)
-    );
-    assert!(second.app().declared_apply(None).await.is_err());
     Ok(())
 }
 

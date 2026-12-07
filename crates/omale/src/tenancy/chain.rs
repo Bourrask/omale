@@ -39,16 +39,22 @@ const OPERATOR_ENV: &[&str] = &[
 
 const DEFAULT_SECRET_HEADER: &str = "x-omale-proxy-secret";
 
+/// Blank values count as unset: an empty variable in a manifest never
+/// switches anything on.
+fn trimmed(env: impl Fn(&str) -> Option<String>) -> impl Fn(&str) -> Option<String> {
+    move |k: &str| {
+        env(k)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    }
+}
+
 fn resolve_authenticators(
     explicit: Vec<Box<dyn Authenticator>>,
     env: impl Fn(&str) -> Option<String>,
     release: bool,
 ) -> anyhow::Result<Vec<Box<dyn Authenticator>>> {
-    let env = |k: &str| {
-        env(k)
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-    };
+    let env = trimmed(env);
     let set: Vec<&str> = AUTH_ENV
         .iter()
         .copied()
@@ -67,66 +73,92 @@ fn resolve_authenticators(
 
     let mode = env("OMALE_AUTH").unwrap_or_else(|| if release { "proxy" } else { "dev" }.into());
     match mode.as_str() {
-        "dev" => {
-            anyhow::ensure!(
-                !release,
-                "OMALE_AUTH=dev is refused in a release build: the dev authenticator lets any \
-                 caller claim any identity. Use OMALE_AUTH=proxy behind oauth2-proxy"
-            );
-            let proxy_knobs: Vec<&str> = set
-                .into_iter()
-                .filter(|k| *k != "OMALE_AUTH" && !OPERATOR_ENV.contains(k))
-                .collect();
-            anyhow::ensure!(
-                proxy_knobs.is_empty(),
-                "{} set, but auth resolved to dev (debug-build default) — set OMALE_AUTH=proxy",
-                proxy_knobs.join(", ")
-            );
-            tracing::warn!(
-                "auth: dev — X-Debug-Subject picks the identity (default 'dev'); debug builds only"
-            );
-            Ok(vec![Box::new(DevAuthenticator::default())])
-        }
-        "proxy" => {
-            let mut a = Oauth2ProxyAuthenticator::new();
-            if let Some(h) = env("OMALE_AUTH_USER_HEADER") {
-                a = a.user_header(h.to_ascii_lowercase());
-            }
-            if let Some(h) = env("OMALE_AUTH_GROUPS_HEADER") {
-                a = a.groups_header(h.to_ascii_lowercase());
-            }
-            if let Some(g) = env("OMALE_AUTH_OPERATOR_GROUP") {
-                a = a.operator_group(g);
-            }
-            if let Some(peers) = env("OMALE_AUTH_TRUSTED_PEERS") {
-                a = a
-                    .trusted_peers(peers.split(',').map(str::trim).filter(|p| !p.is_empty()))
-                    .map_err(|e| anyhow::anyhow!("OMALE_AUTH_TRUSTED_PEERS: {e}"))?;
-            }
-            match (
-                env("OMALE_AUTH_PROXY_SECRET"),
-                env("OMALE_AUTH_PROXY_SECRET_HEADER"),
-            ) {
-                (Some(secret), header) => {
-                    a = a.shared_secret(header.as_deref().unwrap_or(DEFAULT_SECRET_HEADER), secret);
-                }
-                (None, Some(_)) => anyhow::bail!(
-                    "OMALE_AUTH_PROXY_SECRET_HEADER set without OMALE_AUTH_PROXY_SECRET"
-                ),
-                (None, None) => {}
-            }
-            if !a.verifies_proxy() {
-                tracing::warn!(
-                    "auth: proxy, unenforced — forwarded identity headers are trusted from any \
-                     peer; set OMALE_AUTH_TRUSTED_PEERS or OMALE_AUTH_PROXY_SECRET unless the \
-                     network guarantees only the proxy reaches this listener"
-                );
-            } else {
-                tracing::info!("auth: proxy");
-            }
-            Ok(vec![Box::new(a)])
-        }
+        "dev" => dev_authenticator(set, release),
+        "proxy" => proxy_authenticator(&env),
         other => anyhow::bail!("OMALE_AUTH='{other}' — expected 'dev' or 'proxy'"),
+    }
+}
+
+fn dev_authenticator(set: Vec<&str>, release: bool) -> anyhow::Result<Vec<Box<dyn Authenticator>>> {
+    anyhow::ensure!(
+        !release,
+        "OMALE_AUTH=dev is refused in a release build: the dev authenticator lets any \
+         caller claim any identity. Use OMALE_AUTH=proxy behind oauth2-proxy"
+    );
+    let proxy_knobs: Vec<&str> = set
+        .into_iter()
+        .filter(|k| *k != "OMALE_AUTH" && !OPERATOR_ENV.contains(k))
+        .collect();
+    anyhow::ensure!(
+        proxy_knobs.is_empty(),
+        "{} set, but auth resolved to dev (debug-build default) — set OMALE_AUTH=proxy",
+        proxy_knobs.join(", ")
+    );
+    tracing::warn!(
+        "auth: dev — X-Debug-Subject picks the identity (default 'dev'); debug builds only"
+    );
+    Ok(vec![Box::new(DevAuthenticator::default())])
+}
+
+fn proxy_authenticator(
+    env: &impl Fn(&str) -> Option<String>,
+) -> anyhow::Result<Vec<Box<dyn Authenticator>>> {
+    let mut a = with_proxy_headers(Oauth2ProxyAuthenticator::new(), env);
+    if let Some(peers) = env("OMALE_AUTH_TRUSTED_PEERS") {
+        a = a
+            .trusted_peers(peers.split(',').map(str::trim).filter(|p| !p.is_empty()))
+            .map_err(|e| anyhow::anyhow!("OMALE_AUTH_TRUSTED_PEERS: {e}"))?;
+    }
+    a = with_proxy_secret(a, env)?;
+    log_proxy_enforcement(&a);
+    Ok(vec![Box::new(a)])
+}
+
+fn with_proxy_headers(
+    mut a: Oauth2ProxyAuthenticator,
+    env: &impl Fn(&str) -> Option<String>,
+) -> Oauth2ProxyAuthenticator {
+    if let Some(h) = env("OMALE_AUTH_USER_HEADER") {
+        a = a.user_header(h.to_ascii_lowercase());
+    }
+    if let Some(h) = env("OMALE_AUTH_GROUPS_HEADER") {
+        a = a.groups_header(h.to_ascii_lowercase());
+    }
+    if let Some(g) = env("OMALE_AUTH_OPERATOR_GROUP") {
+        a = a.operator_group(g);
+    }
+    a
+}
+
+// Just log lines behind plain branches; tracing's macro expansion is what scores.
+#[allow(clippy::cognitive_complexity)]
+fn log_proxy_enforcement(a: &Oauth2ProxyAuthenticator) {
+    if a.verifies_proxy() {
+        tracing::info!("auth: proxy");
+        return;
+    }
+    tracing::warn!(
+        "auth: proxy, unenforced — forwarded identity headers are trusted from any \
+         peer; set OMALE_AUTH_TRUSTED_PEERS or OMALE_AUTH_PROXY_SECRET unless the \
+         network guarantees only the proxy reaches this listener"
+    );
+}
+
+fn with_proxy_secret(
+    a: Oauth2ProxyAuthenticator,
+    env: &impl Fn(&str) -> Option<String>,
+) -> anyhow::Result<Oauth2ProxyAuthenticator> {
+    match (
+        env("OMALE_AUTH_PROXY_SECRET"),
+        env("OMALE_AUTH_PROXY_SECRET_HEADER"),
+    ) {
+        (Some(secret), header) => {
+            Ok(a.shared_secret(header.as_deref().unwrap_or(DEFAULT_SECRET_HEADER), secret))
+        }
+        (None, Some(_)) => {
+            anyhow::bail!("OMALE_AUTH_PROXY_SECRET_HEADER set without OMALE_AUTH_PROXY_SECRET")
+        }
+        (None, None) => Ok(a),
     }
 }
 
@@ -191,36 +223,50 @@ pub(crate) fn resolve_chain(
 ) -> anyhow::Result<AuthChain> {
     let from_env = explicit.is_empty();
     let authenticators = resolve_authenticators(explicit, &env, release)?;
-    let env = |k: &str| {
-        env(k)
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-    };
     if from_env {
-        if let Some(ids) = env("OMALE_AUTH_OPERATORS") {
-            operators.ids.extend(
-                ids.split(',')
-                    .map(str::trim)
-                    .filter(|i| !i.is_empty())
-                    .map(str::to_string),
-            );
-        }
-        match env("OMALE_AUTH_OPERATOR_BY_LISTENER").as_deref() {
-            None | Some("false" | "0") => {}
-            Some("true" | "1") => operators.by_listener = true,
-            Some(other) => {
-                anyhow::bail!("OMALE_AUTH_OPERATOR_BY_LISTENER='{other}' — expected true or false")
-            }
-        }
-        if let Some(org) = env("OMALE_AUTH_OPERATOR_ORG") {
-            if let Some(built) = operators.org.as_deref().filter(|b| *b != org) {
-                anyhow::bail!(
-                    "OMALE_AUTH_OPERATOR_ORG='{org}' contradicts the binary's .operator_org('{built}')"
-                );
-            }
-            operators.org = Some(org);
+        operators_from_env(&mut operators, &trimmed(&env))?;
+    }
+    log_operator_policy(&operators);
+    Ok(AuthChain {
+        authenticators,
+        operators,
+        ctx: None,
+    })
+}
+
+fn operators_from_env(
+    operators: &mut OperatorPolicy,
+    env: &impl Fn(&str) -> Option<String>,
+) -> anyhow::Result<()> {
+    if let Some(ids) = env("OMALE_AUTH_OPERATORS") {
+        operators.ids.extend(
+            ids.split(',')
+                .map(str::trim)
+                .filter(|i| !i.is_empty())
+                .map(str::to_string),
+        );
+    }
+    match env("OMALE_AUTH_OPERATOR_BY_LISTENER").as_deref() {
+        None | Some("false" | "0") => {}
+        Some("true" | "1") => operators.by_listener = true,
+        Some(other) => {
+            anyhow::bail!("OMALE_AUTH_OPERATOR_BY_LISTENER='{other}' — expected true or false")
         }
     }
+    if let Some(org) = env("OMALE_AUTH_OPERATOR_ORG") {
+        if let Some(built) = operators.org.as_deref().filter(|b| *b != org) {
+            anyhow::bail!(
+                "OMALE_AUTH_OPERATOR_ORG='{org}' contradicts the binary's .operator_org('{built}')"
+            );
+        }
+        operators.org = Some(org);
+    }
+    Ok(())
+}
+
+// Just log lines behind plain branches; tracing's macro expansion is what scores.
+#[allow(clippy::cognitive_complexity)]
+fn log_operator_policy(operators: &OperatorPolicy) {
     if !operators.ids.is_empty() {
         tracing::info!(count = operators.ids.len(), "auth: allowlisted operators");
     }
@@ -233,48 +279,26 @@ pub(crate) fn resolve_chain(
              whoever can reach that listener is staff; keep it off public networks"
         );
     }
-    Ok(AuthChain {
-        authenticators,
-        operators,
-        ctx: None,
-    })
 }
 
 /// Never rejects an anonymous request: routes that need identity extract
 /// `Subject` (401 when absent), public routes ignore it.
 pub(crate) async fn auth_mw(
     axum::extract::State(chain): axum::extract::State<Arc<AuthChain>>,
-    mut req: Request,
+    req: Request,
     next: Next,
 ) -> Response {
     let (parts, body) = req.into_parts();
-    let mut subject: Option<Subject> = None;
-    for a in chain.authenticators.iter() {
-        match a.authenticate(&parts).await {
-            Ok(Some(s)) => {
-                subject = Some(s);
-                break;
-            }
-            Ok(None) => continue,
-            Err(AuthError::Invalid(msg)) => {
-                return (
-                    StatusCode::UNAUTHORIZED,
-                    axum::Json(serde_json::json!({ "error": "unauthorized", "reason": msg })),
-                )
-                    .into_response();
-            }
-            Err(AuthError::Internal(msg)) => {
-                tracing::error!(error = %msg, "authenticator failure");
-                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-            }
-        }
-    }
+    let mut subject = match authenticate(&chain, &parts).await {
+        Ok(subject) => subject,
+        Err(refusal) => return refusal,
+    };
     if let Some(s) = subject.as_mut() {
         chain
             .mark_operator(s, parts.extensions.get::<Listener>().copied())
             .await;
     }
-    req = Request::from_parts(parts, body);
+    let mut req = Request::from_parts(parts, body);
     let actor = subject.as_ref().map(Actor::from);
     if let Some(a) = &actor {
         crate::telemetry::record("user.id", &a.id.0);
@@ -287,238 +311,31 @@ pub(crate) async fn auth_mw(
     with_actor(actor, next.run(req)).await
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::tenancy::auth::tests::{from_peer, parts, USER};
-    use crate::SingleTenant;
-    use http::request::Parts;
-
-    fn resolve(
-        explicit: Vec<Box<dyn Authenticator>>,
-        vars: &[(&str, &str)],
-        release: bool,
-    ) -> anyhow::Result<AuthChain> {
-        let vars: Vec<(String, String)> = vars
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        resolve_chain(
-            explicit,
-            OperatorPolicy::default(),
-            move |k| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()),
-            release,
-        )
-    }
-
-    async fn subject(chain: &AuthChain, p: &Parts) -> Result<Option<Subject>, ()> {
-        let mut s = chain.authenticators[0]
-            .authenticate(p)
-            .await
-            .map_err(|_| ())?;
-        if let Some(s) = s.as_mut() {
-            chain
-                .operators
-                .apply(s, p.extensions.get::<Listener>().copied());
-        }
-        Ok(s)
-    }
-
-    async fn who(chain: &AuthChain, p: &Parts) -> Result<Option<String>, ()> {
-        Ok(subject(chain, p).await?.map(|s| s.id.0))
-    }
-
-    #[tokio::test]
-    async fn unset_auth_is_dev_in_debug_and_proxy_in_release() {
-        let debug = resolve(vec![], &[], false).unwrap();
-        assert_eq!(who(&debug, &parts(&[])).await, Ok(Some("dev".into())));
-
-        let release = resolve(vec![], &[], true).unwrap();
-        assert_eq!(who(&release, &parts(&[])).await, Ok(None));
-        assert_eq!(
-            who(&release, &parts(&[USER])).await,
-            Ok(Some("ada@example.com".into()))
-        );
-        // Blank counts as unset.
-        let blank = resolve(vec![], &[("OMALE_AUTH", " ")], true).unwrap();
-        assert_eq!(who(&blank, &parts(&[])).await, Ok(None));
-    }
-
-    #[tokio::test]
-    async fn dev_is_refused_in_release() {
-        let err = resolve(vec![], &[("OMALE_AUTH", "dev")], true)
-            .err()
-            .expect("must fail boot");
-        assert!(
-            err.to_string().contains("refused in a release build"),
-            "{err}"
-        );
-    }
-
-    #[tokio::test]
-    async fn proxy_mode_reads_its_knobs() {
-        let chain = resolve(
-            vec![],
-            &[
-                ("OMALE_AUTH", "proxy"),
-                ("OMALE_AUTH_TRUSTED_PEERS", "10.0.0.0/8, 127.0.0.1"),
-                ("OMALE_AUTH_PROXY_SECRET", "s3cret"),
-                ("OMALE_AUTH_OPERATOR_GROUP", "ops"),
-                ("OMALE_AUTH_USER_HEADER", "X-Auth-User"),
-            ],
-            false,
-        )
-        .unwrap();
-        let ok = from_peer(
-            "10.1.1.1:1",
-            &[
-                ("x-auth-user", "ada"),
-                ("x-forwarded-groups", "ops"),
-                (DEFAULT_SECRET_HEADER, "s3cret"),
-            ],
-        );
-        let s = subject(&chain, &ok).await.unwrap().unwrap();
-        assert_eq!(s.id.0, "ada");
-        assert!(s.operator);
-        let bad_peer = from_peer(
-            "192.168.0.1:1",
-            &[("x-auth-user", "ada"), (DEFAULT_SECRET_HEADER, "s3cret")],
-        );
-        assert_eq!(who(&chain, &bad_peer).await, Err(()));
-        let no_secret = from_peer("10.1.1.1:1", &[("x-auth-user", "ada")]);
-        assert_eq!(who(&chain, &no_secret).await, Err(()));
-    }
-
-    #[tokio::test]
-    async fn misconfiguration_fails_boot() {
-        for (vars, release, needle) in [
-            (
-                vec![("OMALE_AUTH", "oidc")],
-                false,
-                "expected 'dev' or 'proxy'",
-            ),
-            (
-                vec![("OMALE_AUTH_OPERATOR_GROUP", "ops")],
-                false,
-                "auth resolved to dev",
-            ),
-            (
-                vec![("OMALE_AUTH_TRUSTED_PEERS", "10.0.0.0/33")],
-                true,
-                "OMALE_AUTH_TRUSTED_PEERS",
-            ),
-            (
-                vec![("OMALE_AUTH_PROXY_SECRET_HEADER", "x-s")],
-                true,
-                "without OMALE_AUTH_PROXY_SECRET",
-            ),
-        ] {
-            let err = resolve(vec![], &vars, release)
-                .err()
-                .expect("must fail boot")
-                .to_string();
-            assert!(err.contains(needle), "{vars:?}: {err}");
+/// The first authenticator that recognizes the request wins; one that finds
+/// its credentials invalid refuses the request outright.
+async fn authenticate(
+    chain: &AuthChain,
+    parts: &http::request::Parts,
+) -> Result<Option<Subject>, Response> {
+    for a in chain.authenticators.iter() {
+        match a.authenticate(parts).await {
+            Ok(Some(s)) => return Ok(Some(s)),
+            Ok(None) => continue,
+            Err(AuthError::Invalid(msg)) => {
+                return Err((
+                    StatusCode::UNAUTHORIZED,
+                    axum::Json(serde_json::json!({ "error": "unauthorized", "reason": msg })),
+                )
+                    .into_response());
+            }
+            Err(AuthError::Internal(msg)) => {
+                tracing::error!(error = %msg, "authenticator failure");
+                return Err(StatusCode::INTERNAL_SERVER_ERROR.into_response());
+            }
         }
     }
-
-    #[tokio::test]
-    async fn an_explicit_chain_wins_and_rejects_auth_env() {
-        let chain = resolve(vec![Box::new(SingleTenant::default())], &[], true).unwrap();
-        assert_eq!(who(&chain, &parts(&[])).await, Ok(Some("local".into())));
-
-        let err = resolve(
-            vec![Box::new(SingleTenant::default())],
-            &[("OMALE_AUTH", "proxy")],
-            true,
-        )
-        .err()
-        .expect("must fail boot");
-        assert!(err.to_string().contains("fixed by the binary"), "{err}");
-    }
-
-    fn on_listener(l: Listener, headers: &[(&str, &str)]) -> Parts {
-        let mut p = parts(headers);
-        p.extensions.insert(l);
-        p
-    }
-
-    async fn is_operator(chain: &AuthChain, p: &Parts) -> Option<bool> {
-        subject(chain, p).await.unwrap().map(|s| s.operator)
-    }
-
-    #[tokio::test]
-    async fn allowlisted_operators_from_env_in_either_mode() {
-        for (mode, user) in [
-            ("proxy", ("x-forwarded-email", "ada@example.com")),
-            ("dev", ("x-debug-subject", "ada@example.com")),
-        ] {
-            let chain = resolve(
-                vec![],
-                &[
-                    ("OMALE_AUTH", mode),
-                    ("OMALE_AUTH_OPERATORS", "root@x, ada@example.com"),
-                ],
-                false,
-            )
-            .unwrap();
-            let p = on_listener(Listener::App, &[user]);
-            assert_eq!(is_operator(&chain, &p).await, Some(true), "{mode}");
-            let other = on_listener(Listener::App, &[(user.0, "bob@example.com")]);
-            assert_eq!(is_operator(&chain, &other).await, Some(false), "{mode}");
-        }
-    }
-
-    #[tokio::test]
-    async fn operator_by_listener_promotes_only_there_and_only_the_authenticated() {
-        let chain = resolve(
-            vec![],
-            &[
-                ("OMALE_AUTH", "proxy"),
-                ("OMALE_AUTH_OPERATOR_BY_LISTENER", "true"),
-            ],
-            true,
-        )
-        .unwrap();
-        let op = on_listener(Listener::Operator, &[USER]);
-        assert_eq!(is_operator(&chain, &op).await, Some(true));
-        let app = on_listener(Listener::App, &[USER]);
-        assert_eq!(is_operator(&chain, &app).await, Some(false));
-        // No identity: nothing to promote — still anonymous.
-        let anon = on_listener(Listener::Operator, &[]);
-        assert_eq!(is_operator(&chain, &anon).await, None);
-
-        let err = resolve(vec![], &[("OMALE_AUTH_OPERATOR_BY_LISTENER", "yes")], true)
-            .err()
-            .expect("must fail boot");
-        assert!(err.to_string().contains("expected true or false"), "{err}");
-    }
-
-    #[tokio::test]
-    async fn the_policy_never_demotes() {
-        let chain = resolve(vec![], &[("OMALE_AUTH", "proxy")], false).unwrap();
-        // Chain resolved without policy; an authenticator's own marking stays.
-        let dev = resolve(vec![], &[], false).unwrap();
-        let p = on_listener(Listener::App, &[("x-debug-operator", "true")]);
-        assert_eq!(is_operator(&dev, &p).await, Some(true));
-        assert!(chain.operators.ids.is_empty() && !chain.operators.by_listener);
-    }
-
-    #[test]
-    fn operator_org_from_env_and_its_conflicts() {
-        // Mode-independent: valid under dev, not a "proxy knob".
-        let chain = resolve(vec![], &[("OMALE_AUTH_OPERATOR_ORG", " staff ")], false).unwrap();
-        assert_eq!(chain.operators.org.as_deref(), Some("staff"));
-
-        let built = OperatorPolicy {
-            org: Some("staff".into()),
-            ..Default::default()
-        };
-        let env = |k: &str| (k == "OMALE_AUTH_OPERATOR_ORG").then(|| "ops".to_string());
-        let err = resolve_chain(vec![], built.clone(), env, false)
-            .err()
-            .expect("must fail boot");
-        assert!(err.to_string().contains("contradicts"), "{err}");
-        let same = |k: &str| (k == "OMALE_AUTH_OPERATOR_ORG").then(|| "staff".to_string());
-        assert!(resolve_chain(vec![], built, same, false).is_ok());
-    }
+    Ok(None)
 }
+
+#[cfg(test)]
+mod tests;

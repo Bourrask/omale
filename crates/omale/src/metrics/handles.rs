@@ -208,12 +208,15 @@ impl ModuleMetrics {
 
     fn register<T: Clone + Send + Sync + 'static, P: prometheus_client::registry::Metric>(
         &self,
-        name: &str,
-        help: &str,
-        kind: MetricKind,
-        labels: &[&str],
+        spec: MetricSpec<'_>,
         make: impl FnOnce() -> (T, P),
     ) -> T {
+        let MetricSpec {
+            name,
+            help,
+            kind,
+            labels,
+        } = spec;
         let full = self.full_name(name, kind);
         for l in labels {
             if let Err(e) = validate_name(l) {
@@ -258,53 +261,93 @@ impl ModuleMetrics {
     }
 
     pub fn counter(&self, name: &str, help: &str) -> Counter {
-        self.register(name, help, MetricKind::Counter, &[], || {
-            let c = PCounter::default();
-            (Counter(c.clone()), c)
-        })
+        self.register(
+            MetricSpec {
+                name,
+                help,
+                kind: MetricKind::Counter,
+                labels: &[],
+            },
+            || {
+                let c = PCounter::default();
+                (Counter(c.clone()), c)
+            },
+        )
     }
 
     pub fn counter_vec(&self, name: &str, help: &str, labels: &[&str]) -> CounterVec {
         let names: Arc<[String]> = labels.iter().map(|l| l.to_string()).collect();
-        self.register(name, help, MetricKind::Counter, labels, || {
-            let family = Family::<Labels, PCounter>::default();
-            (
-                CounterVec {
-                    labels: names,
-                    family: family.clone(),
-                },
-                family,
-            )
-        })
+        self.register(
+            MetricSpec {
+                name,
+                help,
+                kind: MetricKind::Counter,
+                labels,
+            },
+            || {
+                let family = Family::<Labels, PCounter>::default();
+                (
+                    CounterVec {
+                        labels: names,
+                        family: family.clone(),
+                    },
+                    family,
+                )
+            },
+        )
     }
 
     pub fn gauge(&self, name: &str, help: &str) -> Gauge {
-        self.register(name, help, MetricKind::Gauge, &[], || {
-            let g = FGauge::default();
-            (Gauge(g.clone()), g)
-        })
+        self.register(
+            MetricSpec {
+                name,
+                help,
+                kind: MetricKind::Gauge,
+                labels: &[],
+            },
+            || {
+                let g = FGauge::default();
+                (Gauge(g.clone()), g)
+            },
+        )
     }
 
     pub fn gauge_vec(&self, name: &str, help: &str, labels: &[&str]) -> GaugeVec {
         let names: Arc<[String]> = labels.iter().map(|l| l.to_string()).collect();
-        self.register(name, help, MetricKind::Gauge, labels, || {
-            let family = Family::<Labels, FGauge>::default();
-            (
-                GaugeVec {
-                    labels: names,
-                    family: family.clone(),
-                },
-                family,
-            )
-        })
+        self.register(
+            MetricSpec {
+                name,
+                help,
+                kind: MetricKind::Gauge,
+                labels,
+            },
+            || {
+                let family = Family::<Labels, FGauge>::default();
+                (
+                    GaugeVec {
+                        labels: names,
+                        family: family.clone(),
+                    },
+                    family,
+                )
+            },
+        )
     }
 
     /// `buckets`: upper bounds, ascending (`+Inf` is implied).
     pub fn histogram(&self, name: &str, help: &str, buckets: &[f64]) -> Histogram {
-        self.register(name, help, MetricKind::Histogram, &[], || {
-            let h = PHistogram::new(buckets.iter().copied());
-            (Histogram(h.clone()), h)
-        })
+        self.register(
+            MetricSpec {
+                name,
+                help,
+                kind: MetricKind::Histogram,
+                labels: &[],
+            },
+            || {
+                let h = PHistogram::new(buckets.iter().copied());
+                (Histogram(h.clone()), h)
+            },
+        )
     }
 
     pub fn histogram_vec(
@@ -316,16 +359,24 @@ impl ModuleMetrics {
     ) -> HistogramVec {
         let names: Arc<[String]> = labels.iter().map(|l| l.to_string()).collect();
         let buckets = Buckets(buckets.iter().copied().collect());
-        self.register(name, help, MetricKind::Histogram, labels, || {
-            let family = Family::new_with_constructor(buckets);
-            (
-                HistogramVec {
-                    labels: names,
-                    family: family.clone(),
-                },
-                family,
-            )
-        })
+        self.register(
+            MetricSpec {
+                name,
+                help,
+                kind: MetricKind::Histogram,
+                labels,
+            },
+            || {
+                let family = Family::new_with_constructor(buckets);
+                (
+                    HistogramVec {
+                        labels: names,
+                        family: family.clone(),
+                    },
+                    family,
+                )
+            },
+        )
     }
 
     /// Run `f` before every scrape and snapshot — the place to set gauges
@@ -346,6 +397,14 @@ impl ModuleMetrics {
             .expect("metrics lock")
             .push((self.module, f));
     }
+}
+
+/// What identifies a registration, for checking a repeat against it.
+struct MetricSpec<'a> {
+    name: &'a str,
+    help: &'a str,
+    kind: MetricKind,
+    labels: &'a [&'a str],
 }
 
 #[cfg(test)]

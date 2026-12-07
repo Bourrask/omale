@@ -1,13 +1,13 @@
 // Lets one page combine several modules while each widget still talks only
 // to its own module's API. Kept to react + the core because `./remote`
 // re-exports it into every remote bundle.
-import { createElement, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createElement, useMemo, type ReactNode } from "react";
 import { ShellProvider, useOptionalShell } from "./context";
 import { bindShellContext, defaultShellBase } from "./base";
 import { readShellConfig } from "./config";
 import { findWidget } from "./manifest";
-import { Boundary, ErrorBlock, loadRemote } from "./remote";
-import type { Manifest, Remote, ShellBase, ShellContext } from "./types";
+import { Boundary, ErrorBlock, useRemoteLoad } from "./remote";
+import type { Manifest, ShellBase, ShellContext } from "./types";
 
 export interface RemoteWidgetProps<P extends object = Record<string, never>> {
   module: string;
@@ -27,11 +27,47 @@ export interface RemoteWidgetProps<P extends object = Record<string, never>> {
   loading?: ReactNode;
 }
 
-type Load = { url: string } & (
-  | { status: "loading" }
-  | { status: "ok"; remote: Remote }
-  | { status: "error"; error: string }
-);
+function useWidgetItem({
+  manifest,
+  shell,
+  enclosing,
+  module,
+  name,
+}: {
+  manifest: Manifest | null | undefined;
+  shell: ShellBase | undefined;
+  enclosing: ShellContext | null;
+  module: string;
+  name: string;
+}) {
+  const doc = manifest !== undefined ? manifest : (shell?.manifest ?? enclosing?.manifest);
+  const item = useMemo(
+    () => (doc ? findWidget(doc, readShellConfig(), module, name) : undefined),
+    [doc, module, name],
+  );
+  return { doc, item };
+}
+
+function useWidgetContext(
+  shell: ShellBase | undefined,
+  enclosing: ShellContext | null,
+  item: { moduleId: string; mount: string } | undefined,
+): ShellContext | null {
+  const base: ShellBase = useMemo(
+    () => shell ?? (enclosing ? { ...enclosing } : defaultShellBase()),
+    [shell, enclosing],
+  );
+  const here = typeof location !== "undefined" ? location.pathname : "/";
+  const path = enclosing?.path ?? here;
+  const basePath = enclosing?.basePath ?? here;
+  return useMemo<ShellContext | null>(
+    () =>
+      item
+        ? bindShellContext(base, { moduleId: item.moduleId, mount: item.mount, path, basePath, rest: "", params: {} })
+        : null,
+    [base, item, path, basePath],
+  );
+}
 
 /** The widget's shell context is bound to its own module: its `fetch`
  *  never hits the embedding page's module. A remote that lists the widget
@@ -43,46 +79,12 @@ export function RemoteWidget<P extends object = Record<string, never>>({
   manifest,
   shell,
   whenLocked = "hide",
-  absent = null,
-  loading = null,
+  absent,
+  loading,
 }: RemoteWidgetProps<P>) {
   const enclosing = useOptionalShell();
-  const doc = manifest !== undefined ? manifest : (shell?.manifest ?? enclosing?.manifest);
-  const item = useMemo(
-    () => (doc ? findWidget(doc, readShellConfig(), module, name) : undefined),
-    [doc, module, name],
-  );
-  const hidden = item?.locked && whenLocked !== "render";
-  const url = item && !hidden ? item.entry : null;
-
-  const [load, setLoad] = useState<Load | null>(null);
-  useEffect(() => {
-    if (!url) return;
-    let live = true;
-    setLoad({ url, status: "loading" });
-    loadRemote(url).then(
-      (remote) => live && setLoad({ url, status: "ok", remote }),
-      (e: unknown) => live && setLoad({ url, status: "error", error: String(e) }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [url]);
-
-  const base: ShellBase = useMemo(
-    () => shell ?? (enclosing ? { ...enclosing } : defaultShellBase()),
-    [shell, enclosing],
-  );
-  const here = typeof location !== "undefined" ? location.pathname : "/";
-  const path = enclosing?.path ?? here;
-  const basePath = enclosing?.basePath ?? here;
-  const ctx = useMemo<ShellContext | null>(
-    () =>
-      item
-        ? bindShellContext(base, { moduleId: item.moduleId, mount: item.mount, path, basePath, rest: "", params: {} })
-        : null,
-    [base, item, path, basePath],
-  );
+  const { doc, item } = useWidgetItem({ manifest, shell, enclosing, module, name });
+  const ctx = useWidgetContext(shell, enclosing, item);
 
   if (doc === undefined) {
     return (
@@ -97,17 +99,46 @@ export function RemoteWidget<P extends object = Record<string, never>>({
   if (item.locked && whenLocked !== "render") {
     return <>{whenLocked === "hide" ? null : whenLocked}</>;
   }
-  if (!load || load.url !== url || load.status === "loading") return <>{loading}</>;
+  return (
+    <LoadedWidget
+      module={module}
+      name={name}
+      url={item.entry}
+      props={props}
+      ctx={ctx}
+      locked={item.locked}
+      loading={loading}
+    />
+  );
+}
+
+function LoadedWidget({
+  module,
+  name,
+  url,
+  props,
+  ctx,
+  locked,
+  loading,
+}: {
+  module: string;
+  name: string;
+  url: string;
+  props: object | undefined;
+  ctx: ShellContext;
+  locked: boolean;
+  loading: ReactNode;
+}) {
+  const load = useRemoteLoad(url);
+  if (!load) return <>{loading}</>;
   if (load.status === "error") {
     return <ErrorBlock title={`${module}/${name}: load failed`} detail={`${url}\n${load.error}`} />;
   }
   const Widget = load.remote.widgets?.[name];
-  if (!Widget) return <ErrorBlock title={`${module}: no widget ${name}`} detail={url ?? undefined} />;
+  if (!Widget) return <ErrorBlock title={`${module}: no widget ${name}`} detail={url} />;
   return (
     <Boundary key={`${url} ${name}`} label={`${module}/${name}`}>
-      <ShellProvider value={ctx}>
-        {createElement(Widget, { ...(props ?? {}), shell: ctx, locked: item.locked })}
-      </ShellProvider>
+      <ShellProvider value={ctx}>{createElement(Widget, { ...(props ?? {}), shell: ctx, locked })}</ShellProvider>
     </Boundary>
   );
 }

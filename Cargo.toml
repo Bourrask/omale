@@ -17,6 +17,16 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 
+[workspace.lints.clippy]
+cognitive_complexity = "warn"
+too_many_lines = "warn"
+too_many_arguments = "warn"
+excessive_nesting = "warn"
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"
+large_enum_variant = "warn"
+type_complexity = "warn"
+
 [workspace.dependencies]
 omale = { path = "crates/omale" }
 omale-es = { path = "crates/omale-es" }

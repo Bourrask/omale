@@ -115,13 +115,13 @@ impl<S> Host<S> {
     /// epoch) but leaves it expired; a serving instance takes it straight
     /// back.
     pub fn spawn_relays(mut self, yes: bool) -> Self {
-        self.spawn_relays = yes;
+        self.spawn.relays = yes;
         self
     }
 
     /// Default true. An op-mode build never runs the loops either way.
     pub fn spawn_schedules(mut self, yes: bool) -> Self {
-        self.spawn_schedules = yes;
+        self.spawn.schedules = yes;
         self
     }
 

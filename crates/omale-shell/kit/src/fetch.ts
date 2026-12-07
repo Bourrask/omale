@@ -22,14 +22,16 @@ export function apiUrl(
   if (opts.absolute) return path;
   const prefix = mount === "/" ? "" : mount.replace(/\/$/, "");
   const p = path === "" || path.startsWith("/") || path.startsWith("?") ? path : `/${path}`;
-  let org: string | null | undefined;
-  if (opts.org === true) {
-    org = opts.currentOrg;
-    if (!org) throw new Error(`no current org for ${prefix}${p}`);
-  } else if (typeof opts.org === "string") {
-    org = opts.org;
-  }
+  const org = orgOf(opts, `${prefix}${p}`);
   return org ? `${prefix}/orgs/${encodeURIComponent(org)}${p}` : `${prefix}${p}`;
+}
+
+function orgOf(opts: { org?: boolean | string; currentOrg?: string | null }, url: string): string | undefined {
+  if (opts.org === true) {
+    if (!opts.currentOrg) throw new Error(`no current org for ${url}`);
+    return opts.currentOrg;
+  }
+  return typeof opts.org === "string" ? opts.org : undefined;
 }
 
 export interface FetchDeps {

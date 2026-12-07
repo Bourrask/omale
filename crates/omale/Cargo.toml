@@ -64,3 +64,6 @@ prometheus-client.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 # Process metrics from /proc: clock ticks and page size (sysconf).
 libc.workspace = true
+
+[lints]
+workspace = true

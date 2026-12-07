@@ -206,26 +206,12 @@ fn add_source(
                 Value::Object(spec) => spec,
                 scalar => {
                     let opts = desired.options.entry(kind.clone()).or_default();
-                    let flag = scalar.as_bool().ok_or_else(|| {
-                        anyhow::anyhow!("{origin}: {path}: must be true or false")
-                    })?;
-                    match key.as_str() {
-                        "prune" => opts.prune = flag,
-                        "defaults" => opts.defaults = flag,
-                        _ => anyhow::bail!(
-                            "{origin}: {path}: unknown kind option '{key}' (options: \
-                             prune, defaults; resources are tables)"
-                        ),
-                    }
+                    set_kind_option(opts, &format!("{origin}: {path}"), &key, &scalar)?;
                     continue;
                 }
             };
             check_key(&key).map_err(|e| anyhow::anyhow!("{origin}: {path}: {e}"))?;
-            let prune = match spec.remove("prune") {
-                None => false,
-                Some(Value::Bool(b)) => b,
-                Some(_) => anyhow::bail!("{origin}: {path}.prune: must be true or false"),
-            };
+            let prune = take_prune(&mut spec, &format!("{origin}: {path}"))?;
             let (spec, refs) = k
                 .parse(&kind, Value::Object(spec))
                 .expect("kind checked above")
@@ -258,6 +244,35 @@ fn add_source(
         }
     }
     Ok(())
+}
+
+/// A scalar on a kind table: one of the kind's options.
+fn set_kind_option(
+    opts: &mut KindOptions,
+    at: &str,
+    key: &str,
+    value: &Value,
+) -> anyhow::Result<()> {
+    let flag = value
+        .as_bool()
+        .ok_or_else(|| anyhow::anyhow!("{at}: must be true or false"))?;
+    match key {
+        "prune" => opts.prune = flag,
+        "defaults" => opts.defaults = flag,
+        _ => anyhow::bail!(
+            "{at}: unknown kind option '{key}' (options: prune, defaults; resources are tables)"
+        ),
+    }
+    Ok(())
+}
+
+/// `prune` is bookkeeping, not part of the spec the kind sees.
+fn take_prune(spec: &mut serde_json::Map<String, Value>, at: &str) -> anyhow::Result<bool> {
+    match spec.remove("prune") {
+        None => Ok(false),
+        Some(Value::Bool(b)) => Ok(b),
+        Some(_) => anyhow::bail!("{at}.prune: must be true or false"),
+    }
 }
 
 /// `defaults = false` drops the kind's product defaults.

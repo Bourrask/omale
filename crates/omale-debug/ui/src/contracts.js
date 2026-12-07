@@ -15,20 +15,23 @@ export function contractEdges(contracts) {
   const edges = [];
   const external = [];
   const unwired = [];
+  const out = { edges, external, unwired };
   for (const kind of ["consumes", "replicates"]) {
     for (const c of contracts) {
-      for (const s of reads(c, kind)) {
-        if (isUnwired(c, s)) {
-          unwired.push({ to: c.module, subject: s, kind });
-          continue;
-        }
-        const producers = contracts.filter((p) => p.produces.includes(s));
-        if (producers.length === 0) external.push({ from: EXTERNAL, to: c.module, subject: s, kind });
-        for (const p of producers) edges.push({ from: p.module, to: c.module, subject: s, kind });
-      }
+      for (const s of reads(c, kind)) addRead(out, contracts, { to: c.module, subject: s, kind, unwired: isUnwired(c, s) });
     }
   }
-  return { edges, external, unwired };
+  return out;
+}
+
+function addRead({ edges, external, unwired }, contracts, { to, subject, kind, unwired: isUnwiredRead }) {
+  if (isUnwiredRead) {
+    unwired.push({ to, subject, kind });
+    return;
+  }
+  const producers = contracts.filter((p) => p.produces.includes(subject));
+  if (producers.length === 0) external.push({ from: EXTERNAL, to, subject, kind });
+  for (const p of producers) edges.push({ from: p.module, to, subject, kind });
 }
 
 export function readersOf(contracts, subject) {

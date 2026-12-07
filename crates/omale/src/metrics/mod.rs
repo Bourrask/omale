@@ -10,6 +10,7 @@
 //! [`ModuleCtx::metrics`](crate::ModuleCtx::metrics).
 
 mod collect;
+mod collect_db;
 mod exposition;
 mod handles;
 mod http;

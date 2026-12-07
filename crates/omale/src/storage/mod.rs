@@ -7,7 +7,7 @@ mod host_schema;
 mod module_schema;
 
 pub(crate) use host_schema::provision_host;
-pub(crate) use module_schema::{provision_module, ModuleSpec};
+pub(crate) use module_schema::{provision_module, ModuleSpec, Provisioning};
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{PgPool, Postgres, Transaction};

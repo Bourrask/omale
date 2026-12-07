@@ -34,6 +34,13 @@ pub struct Gated {
     pub(crate) entitlement: Arc<dyn Entitlement>,
 }
 
+/// Background loops `serve` starts; tests and op runs switch them off.
+#[derive(Clone, Copy)]
+struct Spawn {
+    relays: bool,
+    schedules: bool,
+}
+
 pub struct Host<S = NoGate> {
     gate: S,
     modules: Vec<PendingModule>,
@@ -47,8 +54,7 @@ pub struct Host<S = NoGate> {
     database_url: Option<String>,
     addr: Option<std::net::SocketAddr>,
     operator_addr: Option<std::net::SocketAddr>,
-    spawn_relays: bool,
-    spawn_schedules: bool,
+    spawn: Spawn,
     /// Lease tests shorten it through the test support.
     relay_lease: crate::events::LeaseTiming,
     relay_source: RelaySource,
@@ -93,8 +99,10 @@ impl Host<NoGate> {
             database_url: None,
             addr: None,
             operator_addr: None,
-            spawn_relays: true,
-            spawn_schedules: true,
+            spawn: Spawn {
+                relays: true,
+                schedules: true,
+            },
             relay_lease: crate::events::LeaseTiming::SERVE,
             relay_source: RelaySource::Table,
             nats_url: None,
@@ -130,8 +138,7 @@ impl Host<NoGate> {
             database_url: self.database_url,
             addr: self.addr,
             operator_addr: self.operator_addr,
-            spawn_relays: self.spawn_relays,
-            spawn_schedules: self.spawn_schedules,
+            spawn: self.spawn,
             relay_lease: self.relay_lease,
             relay_source: self.relay_source,
             nats_url: self.nats_url,

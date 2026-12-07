@@ -34,3 +34,6 @@ http.workspace = true
 flate2 = "1"
 brotli = "9"
 tracing.workspace = true
+
+[lints]
+workspace = true
