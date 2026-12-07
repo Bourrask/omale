@@ -34,8 +34,6 @@ pub mod tenancy;
 #[cfg(feature = "testing")]
 pub mod testing;
 
-#[allow(deprecated)]
-pub use host::NoGate;
 pub use host::{
     App, AppCtx, ContractSummary, DebugSource, Gated, Host, Ungated, HEALTH_DEPENDENCIES,
     HEALTH_LIVE, HEALTH_READY,

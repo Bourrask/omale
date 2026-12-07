@@ -21,11 +21,6 @@ impl Host<Ungated> {
         self
     }
 
-    #[deprecated(note = "renamed to authorities")]
-    pub fn processors(self, ids: impl IntoIterator<Item = ModuleId>) -> Self {
-        self.authorities(ids)
-    }
-
     /// Never gate these, whatever they declare. Only the host can say so: a
     /// module cannot exempt itself.
     pub fn essential(mut self, ids: impl IntoIterator<Item = ModuleId>) -> Self {
@@ -105,15 +100,6 @@ impl<S> Host<S> {
     {
         self.grantless.extend(roles.into_iter().map(Into::into));
         self
-    }
-
-    #[deprecated(note = "renamed to grantless_roles")]
-    pub fn seatless_roles<I, T>(self, roles: I) -> Self
-    where
-        I: IntoIterator<Item = T>,
-        T: Into<String>,
-    {
-        self.grantless_roles(roles)
     }
 
     /// Default true; never disable on a serving deployment. Without relay

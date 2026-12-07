@@ -33,9 +33,6 @@ use register::PendingModule;
 /// [`Open`](crate::Open) to say so.
 pub struct Ungated;
 
-#[deprecated(note = "renamed to Ungated")]
-pub type NoGate = Ungated;
-
 /// The builder once `.entitlement(...)` has declared the gate posture.
 pub struct Gated {
     pub(crate) entitlement: Arc<dyn Entitlement>,
