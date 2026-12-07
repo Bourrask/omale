@@ -10,7 +10,7 @@ struct Thing {
     x: i32,
 }
 impl Event for Thing {
-    const SUBJECT: &'static str = "x.thing";
+    const NAME: &'static str = "x.thing";
 }
 
 struct Sloppy;

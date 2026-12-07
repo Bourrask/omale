@@ -45,7 +45,7 @@ fn host() -> Host<omale::Gated> {
     Host::new()
         .module(Teamwork)
         .directory("dir")
-        .processors(["billing"])
+        .authorities(["billing"])
         .authenticator(DevAuthenticator::default())
         .entitlement(Open)
 }
@@ -151,7 +151,7 @@ async fn manifest_evaluates_the_gate_per_org() -> anyhow::Result<()> {
     app.deliver("billing", &org_grant("acme")).await?;
 
     // No org context: per subject — alice holds no grant of her own, but a
-    // seat in an entitled org counts on subject-level gates (route_gates.rs);
+    // membership in an entitled org counts on subject-level gates (route_gates.rs);
     // bob's only org holds nothing.
     let (status, doc) = app
         .req("GET", "/manifest.json", Some("alice"), None)

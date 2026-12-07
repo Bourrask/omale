@@ -64,7 +64,7 @@ impl Requirements {
     /// included: a feature the composition lacks cannot be granted. Chained
     /// calls all must hold.
     pub fn requires_producer<E: crate::Event>(mut self) -> Self {
-        self.producers.push(E::SUBJECT);
+        self.producers.push(E::NAME);
         self
     }
 
@@ -78,9 +78,8 @@ pub(crate) struct RequiresState {
     pub entitlement: Arc<dyn Entitlement>,
     pub requirements: Arc<Requirements>,
     pub module_essential: bool,
-    /// Roles holding no seat: such a member gets no feature access through
-    /// the org.
-    pub seatless: Arc<BTreeSet<String>>,
+    /// Members with these roles don't receive the org's grants.
+    pub grantless: Arc<BTreeSet<String>>,
     pub wiring: Arc<crate::events::wiring::Wiring>,
 }
 
@@ -90,7 +89,7 @@ pub(crate) struct RequiresState {
 pub(crate) struct GateEnv {
     pub entitlement: Arc<dyn Entitlement>,
     pub module_essential: bool,
-    pub seatless: Arc<BTreeSet<String>>,
+    pub grantless: Arc<BTreeSet<String>>,
     pub wiring: Arc<crate::events::wiring::Wiring>,
 }
 
@@ -100,14 +99,14 @@ fn is_read(method: &Method) -> bool {
 
 #[derive(Debug, Clone)]
 pub(crate) enum OrgContext {
-    /// No org named: the subject's direct grants, or a seat in any entitled
-    /// org.
+    /// No org named: the subject's direct grants, or a membership in any
+    /// entitled org.
     Unscoped,
-    /// A live membership whose role is not seatless.
-    Seat(OrgId),
-    /// Non-member, revoked, or a seatless role: the org's grants confer
+    /// A live membership whose role is not grantless.
+    Member(OrgId),
+    /// Non-member, revoked, or a grantless role: the org's grants confer
     /// nothing, only direct grants count.
-    NoSeat,
+    NonMember,
 }
 
 #[derive(Debug)]
@@ -130,11 +129,11 @@ fn passes(access: Access, req: &Requirements, method: &Method) -> bool {
     }
 }
 
-fn seat_context(org: &OrgId, role: Option<&str>, seatless: &BTreeSet<String>) -> OrgContext {
-    if seatless.contains(role.unwrap_or_default()) {
-        OrgContext::NoSeat
+fn member_context(org: &OrgId, role: Option<&str>, grantless: &BTreeSet<String>) -> OrgContext {
+    if grantless.contains(role.unwrap_or_default()) {
+        OrgContext::NonMember
     } else {
-        OrgContext::Seat(org.clone())
+        OrgContext::Member(org.clone())
     }
 }
 
@@ -163,7 +162,7 @@ pub(crate) async fn gate_decision(
     let scoped;
     let org = match extensions.get::<OrgScope>() {
         Some(scope) => {
-            scoped = seat_context(scope.org(), Some(&scope.role().0), &st.seatless);
+            scoped = member_context(scope.org(), Some(&scope.role().0), &st.grantless);
             &scoped
         }
         None => org,
@@ -187,17 +186,17 @@ pub(crate) async fn gate_decision(
         };
     };
     let first = match org {
-        OrgContext::Seat(org) => CheckSubject::Org {
+        OrgContext::Member(org) => CheckSubject::Org {
             org: org.clone(),
             subject: subject.id.clone(),
         },
-        OrgContext::NoSeat | OrgContext::Unscoped => CheckSubject::Subject(subject.id.clone()),
+        OrgContext::NonMember | OrgContext::Unscoped => CheckSubject::Subject(subject.id.clone()),
     };
     let (ok, verdict) = check(first).await;
     if ok {
         return Ok(());
     }
-    // A veto aimed at the subject is final: no org seat can undo it.
+    // A veto aimed at the subject is final: no org membership can undo it.
     if matches!(org, OrgContext::Unscoped) && !matches!(verdict, Verdict::Deny(_)) {
         if let Some(ctx) = extensions.get::<crate::host::AppCtx>() {
             let orgs = ctx
@@ -205,7 +204,7 @@ pub(crate) async fn gate_decision(
                 .await
                 .map_err(GateError::Lookup)?;
             for (org, role) in orgs {
-                if st.seatless.contains(role.as_deref().unwrap_or_default()) {
+                if st.grantless.contains(role.as_deref().unwrap_or_default()) {
                     continue;
                 }
                 let (ok, _) = check(CheckSubject::Org {
@@ -225,7 +224,7 @@ pub(crate) async fn gate_decision(
 fn refusal(verdict: Verdict, feature: &FeatureId) -> GateError {
     GateError::Refused(match verdict {
         Verdict::Deny(r) => r,
-        _ => format!("feature '{}' is not available on this plan", feature.0),
+        _ => format!("feature '{}' is not granted", feature.0),
     })
 }
 
@@ -233,7 +232,7 @@ fn refusal(verdict: Verdict, feature: &FeatureId) -> GateError {
 pub(crate) async fn org_context(
     extensions: &http::Extensions,
     org_id: &str,
-    seatless: &BTreeSet<String>,
+    grantless: &BTreeSet<String>,
 ) -> anyhow::Result<Option<OrgContext>> {
     let (Some(ctx), Some(subject)) = (
         extensions.get::<crate::host::AppCtx>(),
@@ -242,10 +241,10 @@ pub(crate) async fn org_context(
         return Ok(None);
     };
     Ok(match ctx.membership_of(org_id, &subject.id.0).await? {
-        Some((role, revoked)) if !revoked => Some(seat_context(
+        Some((role, revoked)) if !revoked => Some(member_context(
             &OrgId(org_id.to_string()),
             role.as_deref(),
-            seatless,
+            grantless,
         )),
         _ => None,
     })
@@ -261,7 +260,7 @@ pub(super) fn org_param(params: Option<&axum::extract::RawPathParams>) -> Option
 /// A gate wrapping `org_scoped` from outside runs before the tenancy guard
 /// inserts `OrgScope` and verifies membership in the `{org_id}` path
 /// parameter itself: an org grant unlocks a feature for that org's
-/// seat-holding members and no one else.
+/// members (grantless roles excepted) and no one else.
 pub(super) async fn enforce(
     st: &RequiresState,
     extensions: &http::Extensions,
@@ -279,22 +278,22 @@ pub(super) async fn enforce(
         || extensions.get::<Subject>().is_some_and(|s| s.operator)
         || extensions.get::<OrgScope>().is_some();
     let org = match org_id {
-        Some(id) if !skip_lookup => match org_context(extensions, &id, &st.seatless).await {
-            Ok(ctx) => ctx.unwrap_or(OrgContext::NoSeat),
+        Some(id) if !skip_lookup => match org_context(extensions, &id, &st.grantless).await {
+            Ok(ctx) => ctx.unwrap_or(OrgContext::NonMember),
             Err(err) => return Err(lookup_failed(err)),
         },
-        Some(_) => OrgContext::NoSeat,
+        Some(_) => OrgContext::NonMember,
         None => OrgContext::Unscoped,
     };
     match gate_decision(st, extensions, method, &org).await {
         Ok(()) => Ok(()),
         Err(GateError::Refused(reason)) => {
-            let seat = match extensions.get::<OrgScope>() {
+            let org_member = match extensions.get::<OrgScope>() {
                 Some(scope) => matches!(
-                    seat_context(scope.org(), Some(&scope.role().0), &st.seatless),
-                    OrgContext::Seat(_)
+                    member_context(scope.org(), Some(&scope.role().0), &st.grantless),
+                    OrgContext::Member(_)
                 ),
-                None => matches!(org, OrgContext::Seat(_)),
+                None => matches!(org, OrgContext::Member(_)),
             };
             let mut resp = (
                 StatusCode::FORBIDDEN,
@@ -303,7 +302,7 @@ pub(super) async fn enforce(
                 .into_response();
             resp.extensions_mut().insert(GateRefused {
                 feature: st.requirements.feature.as_ref().map(|f| f.0.clone()),
-                seat,
+                org_member,
             });
             Err(resp)
         }
@@ -317,10 +316,10 @@ pub(super) async fn enforce(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GateRefused {
     pub feature: Option<String>,
-    /// The subject holds a seat in the route's org, so the org lacks the
-    /// feature rather than the person lacking a membership. `false` on
-    /// subject-level routes.
-    pub seat: bool,
+    /// The subject is a member of the route's org (not in a grantless
+    /// role): the org lacks the feature rather than the person lacking a
+    /// membership. `false` on subject-level routes.
+    pub org_member: bool,
 }
 
 fn lookup_failed(err: anyhow::Error) -> Response {

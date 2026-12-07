@@ -19,7 +19,7 @@ struct PriceSet {
 }
 
 impl Event for PriceSet {
-    const SUBJECT: &'static str = "conformance.price.set";
+    const NAME: &'static str = "conformance.price.set";
     const SCHEMA_VERSION: u16 = 2;
     fn upcast(from: u16, mut payload: serde_json::Value) -> anyhow::Result<serde_json::Value> {
         if from == 1 {
@@ -39,7 +39,7 @@ struct Renamed {
 }
 
 impl Event for Renamed {
-    const SUBJECT: &'static str = "conformance.renamed";
+    const NAME: &'static str = "conformance.renamed";
     const SCHEMA_VERSION: u16 = 2;
 }
 
@@ -113,7 +113,7 @@ async fn prices(app: &omale::testing::TestApp) -> anyhow::Result<Vec<(i64, Strin
 async fn old_outbox_rows_are_upcast_on_delivery() -> anyhow::Result<()> {
     // A backlog staged by the previous binary is relayed after a redeploy.
     let app = pricer_app().await?;
-    app.stage_raw("pricer", PriceSet::SUBJECT, &json!({ "amount": 5 }))
+    app.stage_raw("pricer", PriceSet::NAME, &json!({ "amount": 5 }))
         .await?;
     app.relay_once("pricer").await?;
     assert_eq!(prices(&app).await?, vec![(5, "EUR".to_string())]);

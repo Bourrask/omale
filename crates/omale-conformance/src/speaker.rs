@@ -13,7 +13,7 @@ pub struct Said {
 }
 
 impl Event for Said {
-    const SUBJECT: &'static str = "conformance.said";
+    const NAME: &'static str = "conformance.said";
 }
 
 #[derive(Default)]

@@ -11,8 +11,8 @@ impl From<&str> for FeatureId {
     }
 }
 
-/// One trait covers licensed installs (`Deployment`), per-user plans
-/// (`Subject`) and per-org plans (`Org`). Deployment grants apply to
+/// One trait covers a whole install (`Deployment`: a licence, a rollout flag),
+/// one user (`Subject`) and one org (`Org`). Deployment grants apply to
 /// everyone: every check also consults them.
 #[derive(Debug, Clone)]
 pub enum CheckSubject {

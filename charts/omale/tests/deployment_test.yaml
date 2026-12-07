@@ -58,7 +58,7 @@ tests:
       metrics.token.existingSecret: { name: app-config, key: METRICS_TOKEN }
       credentialKey.existingSecret: { name: app-config, key: CREDENTIAL_KEY }
       secretEnv:
-        OMALE_CFG_BILLING__API_KEY: { name: billing, key: api_key }
+        OMALE_CFG_MAILER__API_KEY: { name: mailer, key: api_key }
       envFrom:
         - secretRef: { name: app-config }
     asserts:
@@ -75,8 +75,8 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: OMALE_CFG_BILLING__API_KEY
-            valueFrom: { secretKeyRef: { name: billing, key: api_key } }
+            name: OMALE_CFG_MAILER__API_KEY
+            valueFrom: { secretKeyRef: { name: mailer, key: api_key } }
       - contains:
           path: spec.template.spec.containers[0].envFrom
           content: { secretRef: { name: app-config } }

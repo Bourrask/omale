@@ -42,9 +42,9 @@ impl ProductFacts {
         let declared_snapshot_of = modules
             .iter()
             .flat_map(|m| {
-                m.snapshot_subjects
+                m.snapshot_names
                     .iter()
-                    .map(|s| (crate::events::resolve_subject(m.name, s), m.name))
+                    .map(|s| (crate::events::published_name(m.name, s), m.name))
             })
             .collect();
         let metric_edges = modules
@@ -54,12 +54,12 @@ impl ProductFacts {
                 let mut seen = HashSet::new();
                 m.consumer_meta
                     .iter()
-                    .filter(move |c| seen.insert(c.subject))
+                    .filter(move |c| seen.insert(c.name))
                     .map(|c| ReadEdge {
                         module: m.name,
-                        subject: c.subject.to_string(),
+                        subject: c.name.to_string(),
                         replica: c.replica,
-                        wired: wiring.is_wired(c.subject),
+                        wired: wiring.is_wired(c.name),
                     })
                     .collect::<Vec<_>>()
             })
@@ -143,9 +143,9 @@ pub(super) struct Binder<'a> {
     /// Applied to the host's own folds and to every module consumer of a
     /// trusted subject alike.
     pub(super) directory: Option<ModuleId>,
-    pub(super) processors: HashSet<&'static str>,
+    pub(super) authorities: HashSet<&'static str>,
     pub(super) essential: &'a [ModuleId],
-    pub(super) seatless: &'a Arc<BTreeSet<String>>,
+    pub(super) grantless: &'a Arc<BTreeSet<String>>,
     pub(super) entitlement: Arc<dyn Entitlement>,
 }
 
@@ -154,7 +154,7 @@ pub(super) struct Binder<'a> {
 pub(super) struct ModuleGates {
     pub(super) entitlement: Arc<dyn Entitlement>,
     pub(super) module_essential: bool,
-    pub(super) seatless: Arc<BTreeSet<String>>,
+    pub(super) grantless: Arc<BTreeSet<String>>,
     pub(super) wiring: Arc<Wiring>,
 }
 
@@ -164,7 +164,7 @@ impl ModuleGates {
             entitlement: self.entitlement.clone(),
             requirements: Arc::new(requirements.clone()),
             module_essential: self.module_essential,
-            seatless: self.seatless.clone(),
+            grantless: self.grantless.clone(),
             wiring: self.wiring.clone(),
         }
     }
@@ -174,7 +174,7 @@ impl ModuleGates {
         GateEnv {
             entitlement: self.entitlement.clone(),
             module_essential: self.module_essential,
-            seatless: self.seatless.clone(),
+            grantless: self.grantless.clone(),
             wiring: self.wiring.clone(),
         }
     }
@@ -305,7 +305,7 @@ impl Binder<'_> {
         let gates = ModuleGates {
             entitlement: self.entitlement.clone(),
             module_essential: self.essential.contains(&m.name),
-            seatless: self.seatless.clone(),
+            grantless: self.grantless.clone(),
             wiring: self.wiring.clone(),
         };
         let gate = m
@@ -362,7 +362,7 @@ impl Binder<'_> {
         // Domain subjects are namespaced by their unique producer; `omale.*`
         // stay global.
         let absolute = match self.producer_of.get(subject.as_str()) {
-            Some(producer) => crate::events::resolve_subject(producer, &subject),
+            Some(producer) => crate::events::published_name(producer, &subject),
             None => subject.clone(),
         };
         // Checked here, the one place that knows the trust declarations: a
@@ -372,7 +372,7 @@ impl Binder<'_> {
             self.trust.of(&subject),
             deliver,
             self.directory,
-            &self.processors,
+            &self.authorities,
         );
         if replica {
             bound.replica_edges.push(ReplicaEdge {
@@ -396,7 +396,7 @@ fn add_snapshot(
     snapshot: BoundSnapshot,
     bound: &mut Bound,
 ) -> anyhow::Result<()> {
-    let absolute = crate::events::resolve_subject(module, &snapshot.subject);
+    let absolute = crate::events::published_name(module, &snapshot.subject);
     if let Some(other) = bound.snapshots.insert(
         absolute.clone(),
         Snapshot {

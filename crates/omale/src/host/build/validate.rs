@@ -49,31 +49,31 @@ pub(super) fn declared(
 }
 
 /// Built over the whole product, deselected modules included. Two types of one
-/// subject declaring different trust fail the boot, so no module can name a
-/// trusted subject through a type that trusts anyone.
+/// event name declaring different trust fail the boot: no module can name a
+/// trusted event through a type that trusts anyone.
 pub(super) fn trust_table(modules: &[PendingModule]) -> anyhow::Result<TrustTable> {
     TrustTable::build(
         [
-            ("omale-host", Grant::SUBJECT, Grant::TRUST),
+            ("omale-host", Grant::NAME, Grant::TRUST),
             (
                 "omale-host",
-                MembershipChanged::SUBJECT,
+                MembershipChanged::NAME,
                 MembershipChanged::TRUST,
             ),
         ]
         .into_iter()
-        .chain(modules.iter().flat_map(|m| {
-            m.trust
+        .chain(
+            modules
                 .iter()
-                .map(move |(subject, t)| (m.name, *subject, *t))
-        })),
+                .flat_map(|m| m.trust.iter().map(move |(name, t)| (m.name, *name, *t))),
+        ),
     )
 }
 
-/// Which subjects can reach this instance. Computed before any module binds,
-/// so `mc.wired::<E>()` is answerable from `routes()` on.
+/// Which events can reach this instance. Computed before any module binds:
+/// `mc.wired::<E>()` is answerable from `routes()` on.
 pub(super) fn wiring(host: &Host<Gated>, trust: &TrustTable, selection: &Selection) -> Wiring {
-    let processors: HashSet<&'static str> = host.processors.iter().copied().collect();
+    let authorities: HashSet<&'static str> = host.authorities.iter().copied().collect();
     Wiring::compute(
         WiringInput {
             producers: host
@@ -87,7 +87,7 @@ pub(super) fn wiring(host: &Host<Gated>, trust: &TrustTable, selection: &Selecti
                 .flat_map(|(_, s)| s.iter().map(String::as_str))
                 .collect(),
             directory: host.directory,
-            processors: &processors,
+            authorities: &authorities,
             trust,
             over_wire: host.nats_url.is_some(),
         },
@@ -100,7 +100,7 @@ fn unwired_of(m: &PendingModule, wiring: &Wiring) -> Vec<String> {
     let mut seen = HashSet::new();
     m.consumer_meta
         .iter()
-        .map(|c| c.subject)
+        .map(|c| c.name)
         .filter(|s| !wiring.is_wired(s) && seen.insert(*s))
         .map(String::from)
         .collect()
@@ -127,8 +127,8 @@ pub(super) fn log_unwired(modules: &[PendingModule], wiring: &Wiring, selection:
 
 pub(super) struct ContractGraph {
     pub(super) contracts: Vec<ContractSummary>,
-    /// subject → producing module, for namespaced subject resolution. A
-    /// subject has exactly one producer in a profile.
+    /// event name → producing module, for namespaced name resolution. An
+    /// event has exactly one producer in a profile.
     pub(super) producer_of: HashMap<&'static str, &'static str>,
 }
 
@@ -144,21 +144,21 @@ pub(super) fn contract_graph(
     let mut contracts: Vec<ContractSummary> = Vec::new();
     for m in &host.modules {
         produced.extend(m.produces.iter().copied());
-        for subject in &m.produces {
-            producer_of.insert(subject, m.name);
+        for name in &m.produces {
+            producer_of.insert(name, m.name);
         }
         contracts.push(contract_summary(m, wiring));
     }
-    let external_subjects: HashSet<&str> = host
+    let external_names: HashSet<&str> = host
         .externals
         .iter()
-        .flat_map(|(_, subjects)| subjects.iter().map(String::as_str))
+        .flat_map(|(_, names)| names.iter().map(String::as_str))
         .collect();
     let edges = RequiredEdges {
         host,
         selection,
         produced: &produced,
-        external_subjects: &external_subjects,
+        external_names: &external_names,
         producer_of: &producer_of,
     };
     for m in &host.modules {
@@ -167,7 +167,7 @@ pub(super) fn contract_graph(
             .iter()
             .filter(|c| c.necessity == Necessity::Required)
         {
-            edges.check(m.name, c.subject)?;
+            edges.check(m.name, c.name)?;
         }
     }
     Ok(ContractGraph {
@@ -181,7 +181,7 @@ fn contract_summary(m: &PendingModule, wiring: &Wiring) -> ContractSummary {
         m.consumer_meta
             .iter()
             .filter(|c| c.replica == replica)
-            .map(|c| c.subject.to_string())
+            .map(|c| c.name.to_string())
             .collect()
     };
     ContractSummary {
@@ -202,15 +202,15 @@ struct RequiredEdges<'a> {
     host: &'a Host<Gated>,
     selection: &'a Selection,
     produced: &'a HashSet<&'a str>,
-    external_subjects: &'a HashSet<&'a str>,
+    external_names: &'a HashSet<&'a str>,
     producer_of: &'a HashMap<&'static str, &'static str>,
 }
 
 impl RequiredEdges<'_> {
-    fn check(&self, module: &str, subject: &str) -> anyhow::Result<()> {
-        if !self.produced.contains(subject) && !self.external_subjects.contains(subject) {
+    fn check(&self, module: &str, event: &str) -> anyhow::Result<()> {
+        if !self.produced.contains(event) && !self.external_names.contains(event) {
             anyhow::bail!(
-                "module '{module}' requires '{subject}' but nothing in this profile produces it \
+                "module '{module}' requires '{event}' but nothing in this profile produces it \
                  (declare a producer module or .external(...))"
             );
         }
@@ -220,10 +220,10 @@ impl RequiredEdges<'_> {
         if !self.selection.is_enabled(module) || self.host.nats_url.is_some() {
             return Ok(());
         }
-        if let Some(producer) = self.producer_of.get(subject) {
+        if let Some(producer) = self.producer_of.get(event) {
             if !self.selection.is_enabled(producer) {
                 anyhow::bail!(
-                    "module '{module}' consumes '{subject}' produced by '{producer}', which is \
+                    "module '{module}' consumes '{event}' produced by '{producer}', which is \
                      not in this instance's module selection — cross-instance delivery \
                      needs the event plane over NATS (feature \"nats\", Host::nats(...))"
                 );
@@ -236,10 +236,10 @@ impl RequiredEdges<'_> {
 pub(super) fn warn_unconsumed(modules: &[PendingModule]) {
     let mut consumed: HashSet<&str> = modules
         .iter()
-        .flat_map(|m| m.consumer_meta.iter().map(|c| c.subject))
+        .flat_map(|m| m.consumer_meta.iter().map(|c| c.name))
         .collect();
-    consumed.insert(MembershipChanged::SUBJECT);
-    consumed.insert(Grant::SUBJECT);
+    consumed.insert(MembershipChanged::NAME);
+    consumed.insert(Grant::NAME);
     for m in modules {
         for p in &m.produces {
             if !consumed.contains(p) {
@@ -267,8 +267,8 @@ fn untrusted_reason(
     trust: Trust,
 ) -> Option<&'static str> {
     match trust {
-        Trust::Processors if !host.processors.contains(&module) => Some(
-            "produces a processor record but is not in .processors([...]) — \
+        Trust::Authorities if !host.authorities.contains(&module) => Some(
+            "produces an authority record but is not in .authorities([...]) — \
              its records will be rejected everywhere",
         ),
         Trust::Directory if host.directory != Some(module) => Some(

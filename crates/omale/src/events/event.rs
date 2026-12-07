@@ -6,31 +6,31 @@ use uuid::Uuid;
 use crate::module::Module;
 use crate::module::ModuleTx;
 
-/// Whose events of a subject the host believes, declared by the event type
+/// Which producers of an event the host believes, declared by the event type
 /// ([`Event::TRUST`]). The host checks the producing module (the envelope's
 /// `source`, never the payload) on live delivery and snapshot bootstrap.
-/// Two types of one subject declaring different trust fail the boot, so a
+/// Two types of one event name declaring different trust fail the boot: a
 /// look-alike type cannot opt out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum Trust {
     #[default]
     Any,
-    /// Declared processors only ([`Host::processors`](crate::Host::processors)):
+    /// Declared authorities only ([`Host::authorities`](crate::Host::authorities)):
     /// records that decide or report on what an account is entitled to.
-    Processors,
+    Authorities,
     /// The declared directory only ([`Host::directory`](crate::Host::directory)):
     /// records about orgs and their members.
     Directory,
 }
 
-/// A published event type. `SUBJECT` is relative: the host publishes it as
-/// `<module id>.<SUBJECT>`, so `"task.created"` produced by module `tasks`
-/// goes out as `tasks.task.created`. Leave the module id out of `SUBJECT`.
-/// `omale.*` subjects are the exception: a vocabulary shared across modules,
+/// A published event type. `NAME` is the event's name, relative: the host
+/// publishes it as `<module id>.<NAME>`; `"task.created"` produced by
+/// module `tasks` goes out as `tasks.task.created`. Leave the module id out of `NAME`.
+/// `omale.*` names are the exception: a vocabulary shared across modules,
 /// published as written.
 pub trait Event: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 'static {
-    const SUBJECT: &'static str;
-    /// Every type naming the subject must declare the same trust.
+    const NAME: &'static str;
+    /// Every type with the same name must declare the same trust.
     const TRUST: Trust = Trust::Any;
     /// Bump together with an [`Event::upcast`] override on a breaking shape
     /// change. Additive changes (a new `#[serde(default)]` field) keep the
@@ -44,7 +44,7 @@ pub trait Event: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 'stat
     fn upcast(from: u16, _payload: serde_json::Value) -> anyhow::Result<serde_json::Value> {
         anyhow::bail!(
             "event '{}': no upcaster from v{from} to v{}",
-            Self::SUBJECT,
+            Self::NAME,
             Self::SCHEMA_VERSION
         )
     }
@@ -63,7 +63,7 @@ pub(crate) fn decode_event<E: Event>(
         Ordering::Greater => anyhow::bail!(
             "event '{}' stored at v{stored_version} is newer than this binary's v{} — refusing \
              to deliver",
-            E::SUBJECT,
+            E::NAME,
             E::SCHEMA_VERSION
         ),
     };
@@ -142,12 +142,12 @@ pub trait Snapshots<E: Event>: Module + Sized {
     async fn snapshot(&self, tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Vec<E>>;
 }
 
-/// `omale.*` subjects are a vocabulary shared across modules, so they are not
+/// `omale.*` names are a vocabulary shared across modules and are not
 /// namespaced.
-pub(crate) fn resolve_subject(module: &str, subject: &str) -> String {
-    if subject.starts_with("omale.") {
-        subject.to_string()
+pub(crate) fn published_name(module: &str, name: &str) -> String {
+    if name.starts_with("omale.") {
+        name.to_string()
     } else {
-        format!("{module}.{subject}")
+        format!("{module}.{name}")
     }
 }

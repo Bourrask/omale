@@ -18,7 +18,7 @@ pub struct ShelfChanged {
 }
 
 impl Event for ShelfChanged {
-    const SUBJECT: &'static str = "conformance.shelf.changed";
+    const NAME: &'static str = "conformance.shelf.changed";
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

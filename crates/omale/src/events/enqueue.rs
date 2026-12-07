@@ -19,9 +19,9 @@ pub async fn enqueue<E: Event, M: Produces<E>>(
     };
     let span = tracing::info_span!(
         "enqueue",
-        otel.name = %format!("publish {}", E::SUBJECT),
+        otel.name = %format!("publish {}", E::NAME),
         otel.kind = "producer",
-        messaging.destination.name = E::SUBJECT,
+        messaging.destination.name = E::NAME,
         messaging.message.id = tracing::field::Empty,
         omale.module = tx.module,
     );
@@ -32,7 +32,7 @@ pub async fn enqueue<E: Event, M: Produces<E>>(
               traceparent) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING event_id",
     )
-    .bind(E::SUBJECT)
+    .bind(E::NAME)
     .bind(E::SCHEMA_VERSION as i16)
     .bind(None::<Uuid>)
     .bind(payload)

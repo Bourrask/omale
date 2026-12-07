@@ -5,13 +5,14 @@ unlocked for an org. You need it for plan tiers, paid add-ons, licence files and
 rollout flags. See [feature gate](concepts.md#feature-gate) for the idea in
 short.
 
-## The gate posture
+A feature can be a rollout flag, an add-on unlocked by a licence file, a
+capability an admin hands to one org, or a plan tier. The mechanism is the
+same: a module requires `reports.export`, and some trusted module grants it.
 
-`Host::run()` only exists once `.entitlement(...)` has been called. An
-ungated product passes `omale::Open`, which abstains on every check, so each
-requirement falls back to its own `when_unclaimed`. A product that sells
-features passes its [provider](#providers) instead; grants from its processor
-modules count on top of it.
+## Choose a gate
+
+`Host::run()` only exists once `.entitlement(...)` has been called. You must
+pick one of two:
 
 - `omale::Open` for a product without rules of its own. It has no opinion on any
   feature. Grants from [authorities](concepts.md#authority) still count on top
@@ -21,43 +22,28 @@ modules count on top of it.
 
 ## Require a feature
 
-| Setting | Meaning |
-| --- | --- |
-| `when_unclaimed(Access::Full)` | the default: no provider has an opinion, so allow. An `Open` product is visibly ungated. |
-| `when_unclaimed(Access::None)` | a paid feature: never free by accident. |
-| `when_denied(Availability::ReadOnly)` | when denied, still let `GET`/`HEAD`/`OPTIONS` through. |
-| `when_denied(Availability::Degraded)` | when denied, let everything through; the module reads its limits and degrades itself. |
-
-Who is checked depends on the route:
-
-- On an org route (`org_scoped`), the org's grants count if the caller holds a
-  seat there (a live membership whose role is not seatless), plus the caller's
-  own grants. `Host::seatless_roles(["billing"])` names roles that belong to
-  an org without using its features.
-- On any other route, the caller's own grants, or a seat in any org entitled
-  to the feature.
-
-Operators pass every feature check. Modules listed in `Host::essential([...])`
-are never gated.
-
 ## Grants
 
-Features are granted by events. A processor module (payments, licence
-import, trials) emits `omale::Grant`, and the built-in grants provider,
-always composed ahead of the product's own, allows the feature from then on:
+An [authority](concepts.md#authority) module unlocks a feature by emitting the
+`omale::Grant` [event](concepts.md#event). Here an `admin` module enables a
+feature for one org when an operator switches it on:
 
 ```rust
-pub async fn activate_plan(mc: &ModuleCtx<Billing>, org: &str) -> anyhow::Result<()> {
+pub async fn enable_feature(
+    mc: &ModuleCtx<Admin>,
+    org: &str,
+    feature: &str,
+) -> anyhow::Result<()> {
     let mut tx = mc.tx().await?;
-    // Record the subscription in your own tables here, in the same transaction.
+    // Record the switch in your own tables here, in the same transaction.
     enqueue(
         &mut tx,
         &Grant {
             subject: GrantSubject::Org(OrgId(org.into())),
-            features: ["reports.premium".to_string()].into_iter().collect(),
+            features: [feature.to_string()].into_iter().collect(),
             limits: [("tasks.max".to_string(), 500)].into_iter().collect(),
             valid_until: None,
-            source: "billing".into(),
+            source: "admin".into(),
         },
     )
     .await?;
@@ -65,13 +51,18 @@ pub async fn activate_plan(mc: &ModuleCtx<Billing>, org: &str) -> anyhow::Result
 }
 ```
 
-- `Grant` is believed only from modules listed in `.processors(["billing"])`
+The same event serves other authorities: a `rollout` module granting a flag
+to the whole deployment (`GrantSubject::Deployment`), a licence import
+granting what a signed file lists, a billing module granting a plan's
+features when a payment clears.
+
+- `Grant` is believed only from modules listed in `.authorities(["admin"])`
   ([record trust](events.md#record-trust)).
 - A grant is the current truth for its source and subject (`Deployment`,
   `Subject(..)` or `Org(..)`): emitting again replaces it, a grant with no
   features revokes, `valid_until` ends it.
-- Enforcement reads local state. A payment service being down never blocks a
-  request.
+- Enforcement reads local state. The issuing system being down never blocks
+  a request.
 - `limits` are quotas the gate does not interpret. A module that enforces
   them keeps a copy with `omale::replicas::grants` (`provision`, `fold`,
   `granted_limit`), as in

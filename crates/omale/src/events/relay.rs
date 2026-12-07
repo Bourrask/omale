@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::lease::{release_lease, renew_lease, try_acquire_lease, LeaseLost, LeaseTiming};
-use super::{resolve_subject, row_actor, Envelope, Publisher};
+use super::{published_name, row_actor, Envelope, Publisher};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RelaySource {
@@ -42,7 +42,7 @@ impl OutboxRow {
     fn envelope(&self, module: &str) -> Envelope {
         Envelope {
             event_id: self.event_id,
-            subject: resolve_subject(module, &self.subject),
+            subject: published_name(module, &self.subject),
             schema_version: self.schema_version as u16,
             correlation_id: self.correlation_id,
             source: module.to_string(),

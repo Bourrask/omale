@@ -21,7 +21,7 @@ pub enum Delivery {
 }
 
 pub struct ConsumerDecl {
-    pub subject: &'static str,
+    pub name: &'static str,
     pub necessity: Necessity,
     /// Only replicas are bootstrapped from snapshots: replaying current truth
     /// into a business reaction would re-trigger its side effects.
@@ -36,7 +36,7 @@ pub(crate) type SnapshotBinder =
     Box<dyn Fn(Arc<dyn Any + Send + Sync>, Arc<ModuleRuntime>) -> SnapshotFn + Send + Sync>;
 
 pub struct SnapshotDecl {
-    pub subject: &'static str,
+    pub name: &'static str,
     pub schema_version: u16,
     pub(crate) binder: SnapshotBinder,
 }
@@ -50,7 +50,7 @@ pub struct Contract {
     pub(crate) consumers: Vec<ConsumerDecl>,
     pub(crate) snapshots: Vec<SnapshotDecl>,
     /// Every type the contract names, in any role: the host checks they all
-    /// agree on each subject's trust.
+    /// agree on each event's trust.
     pub(crate) trust: Vec<(&'static str, Trust)>,
 }
 
@@ -60,15 +60,15 @@ impl Contract {
     }
 
     pub fn produces_for<E: Event, M: Produces<E>>(&mut self) {
-        self.trust.push((E::SUBJECT, E::TRUST));
-        self.produces.push(E::SUBJECT);
+        self.trust.push((E::NAME, E::TRUST));
+        self.produces.push(E::NAME);
         let schema =
             serde_json::to_value(schemars::schema_for!(E)).unwrap_or(serde_json::Value::Null);
-        self.produces_schemas.push((E::SUBJECT, schema));
+        self.produces_schemas.push((E::NAME, schema));
     }
 
     pub fn consumes_for<E: Event, M: Consumes<E>>(&mut self) {
-        self.trust.push((E::SUBJECT, E::TRUST));
+        self.trust.push((E::NAME, E::TRUST));
         let binder: Binder = Box::new(|any, rt| {
             let module: Arc<M> = any.downcast::<M>().expect("module type mismatch in binder");
             let deliver: DeliverFn = Arc::new(move |env, payload| {
@@ -79,7 +79,7 @@ impl Contract {
             deliver
         });
         self.consumers.push(ConsumerDecl {
-            subject: E::SUBJECT,
+            name: E::NAME,
             necessity: <M as Consumes<E>>::NECESSITY,
             replica: false,
             binder,
@@ -87,7 +87,7 @@ impl Contract {
     }
 
     pub fn replicates_for<E: Event, M: Replicates<E>>(&mut self) {
-        self.trust.push((E::SUBJECT, E::TRUST));
+        self.trust.push((E::NAME, E::TRUST));
         let binder: Binder = Box::new(|any, rt| {
             let module: Arc<M> = any.downcast::<M>().expect("module type mismatch in binder");
             let deliver: DeliverFn = Arc::new(move |env, payload| {
@@ -98,7 +98,7 @@ impl Contract {
             deliver
         });
         self.consumers.push(ConsumerDecl {
-            subject: E::SUBJECT,
+            name: E::NAME,
             necessity: <M as Replicates<E>>::NECESSITY,
             replica: true,
             binder,
@@ -106,7 +106,7 @@ impl Contract {
     }
 
     pub fn snapshot_for<E: Event, M: Snapshots<E>>(&mut self) {
-        self.trust.push((E::SUBJECT, E::TRUST));
+        self.trust.push((E::NAME, E::TRUST));
         let binder: SnapshotBinder = Box::new(|any, rt| {
             let module: Arc<M> = any.downcast::<M>().expect("module type mismatch in binder");
             let snap: SnapshotFn = Arc::new(move || {
@@ -126,7 +126,7 @@ impl Contract {
             snap
         });
         self.snapshots.push(SnapshotDecl {
-            subject: E::SUBJECT,
+            name: E::NAME,
             schema_version: E::SCHEMA_VERSION,
             binder,
         });

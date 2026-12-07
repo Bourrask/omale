@@ -9,7 +9,7 @@ use super::{GateEnv, Requirements, RequiresState};
 
 /// Gates the routes it wraps with exactly the module gate's semantics, for a
 /// module serving several features. On an `{org_id}` route the org's grants
-/// count only if the subject holds a seat there; elsewhere a seat in any
+/// count only if the subject is a member there; elsewhere a membership in any
 /// entitled org counts. Outside a module's router it fails closed (500).
 pub fn requires(requirements: Requirements) -> RequiresLayer {
     RequiresLayer {
@@ -81,7 +81,7 @@ where
                 entitlement: env.entitlement,
                 requirements,
                 module_essential: env.module_essential,
-                seatless: env.seatless,
+                grantless: env.grantless,
                 wiring: env.wiring,
             };
             if let Err(resp) = enforce(

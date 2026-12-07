@@ -15,7 +15,7 @@ struct ColorSet {
     hex: String,
 }
 impl Event for ColorSet {
-    const SUBJECT: &'static str = "color.set";
+    const NAME: &'static str = "color.set";
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -24,7 +24,7 @@ struct SizeSet {
     n: i64,
 }
 impl Event for SizeSet {
-    const SUBJECT: &'static str = "size.set";
+    const NAME: &'static str = "size.set";
 }
 
 async fn create_palette_tables(pool: &sqlx::PgPool) -> anyhow::Result<()> {

@@ -33,7 +33,7 @@ pub(super) fn module_slots(
     let wired: BTreeMap<String, bool> = m
         .consumer_meta
         .iter()
-        .map(|c| (c.subject.to_string(), gates.wiring.is_wired(c.subject)))
+        .map(|c| (c.name.to_string(), gates.wiring.is_wired(c.name)))
         .collect();
     let surface_gates = SurfaceGates {
         module: gate,

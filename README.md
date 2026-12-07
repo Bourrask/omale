@@ -1,7 +1,7 @@
 # omale
 
-A Rust framework for composing SaaS and on-prem products from modules that
-integrate only through events.
+A Rust framework for building modular applications — multi-tenant services,
+on-prem or desktop installs — from modules that integrate only through events.
 
 A product is a `Host` that lists its `Module`s. Modules never call each other
 or read each other's tables: a producer writes an event in the same
@@ -17,8 +17,9 @@ What the framework enforces, mostly at compile time or boot:
   cannot read another module's schema.
 - **Tenancy.** Org routes refuse non-members before the handler runs; org
   tables get row-level security that fails closed.
-- **Entitlement.** A host cannot start without a gate posture; modules,
-  routes and nav entries declare the features they need.
+- **Feature gating (flags, licences, plans, roles).** A host cannot start
+  without a gate posture; modules, routes and nav entries declare the features
+  they need.
 - **Module UIs.** Each module can ship its own frontend; a shell composes them.
 
 Also: typed config per module, ops commands, declared resources (config as
@@ -48,7 +49,7 @@ $ curl -X POST localhost:8080/orgs/acme/tasks \
 $ curl localhost:8080/orgs/acme/tasks/stats
 {"created":1}
 $ curl localhost:8080/reports
-{"error":"entitlement","reason":"feature 'reports.premium' is not available on this plan"}
+{"error":"entitlement","reason":"feature 'reports.premium' is not granted"}
 ```
 
 - In a debug build with `OMALE_AUTH` unset, every request acts as the
@@ -81,7 +82,7 @@ pub struct Greeted {
 }
 
 impl Event for Greeted {
-    const SUBJECT: &'static str = "greeted"; // published as `greeter.greeted`
+    const NAME: &'static str = "greeted"; // published as `greeter.greeted`
 }
 
 pub struct Greeter;

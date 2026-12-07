@@ -60,7 +60,7 @@ config:
       [tasks.declared.label.urgent]
       color = "red"
 secretEnv:
-  OMALE_CFG_BILLING__API_KEY: { name: acme-billing, key: api_key }
+  OMALE_CFG_MAILER__API_KEY: { name: acme-mailer, key: api_key }
 envFrom:
   - secretRef: { name: acme-config } # keys named OMALE_CFG_…
 ```

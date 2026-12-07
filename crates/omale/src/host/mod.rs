@@ -28,8 +28,15 @@ use register::PendingModule;
 // `run()` exists only on `Host<Gated>`: a binary declares its gate posture or
 // does not compile.
 
-pub struct NoGate;
+/// The builder before `.entitlement(...)`: no gate posture declared yet, and no
+/// `run()`. Not a posture itself; a product with no gate passes
+/// [`Open`](crate::Open) to say so.
+pub struct Ungated;
 
+#[deprecated(note = "renamed to Ungated")]
+pub type NoGate = Ungated;
+
+/// The builder once `.entitlement(...)` has declared the gate posture.
 pub struct Gated {
     pub(crate) entitlement: Arc<dyn Entitlement>,
 }
@@ -41,16 +48,16 @@ struct Spawn {
     schedules: bool,
 }
 
-pub struct Host<S = NoGate> {
+pub struct Host<S = Ungated> {
     gate: S,
     modules: Vec<PendingModule>,
     directory: Option<ModuleId>,
-    processors: Vec<ModuleId>,
+    authorities: Vec<ModuleId>,
     essential: Vec<ModuleId>,
     externals: Vec<(String, Vec<String>)>,
     authenticators: Vec<Box<dyn Authenticator>>,
     operator_policy: OperatorPolicy,
-    seatless: BTreeSet<String>,
+    grantless: BTreeSet<String>,
     database_url: Option<String>,
     addr: Option<std::net::SocketAddr>,
     operator_addr: Option<std::net::SocketAddr>,
@@ -78,24 +85,24 @@ pub struct Host<S = NoGate> {
     build_version: String,
 }
 
-impl Default for Host<NoGate> {
+impl Default for Host<Ungated> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Host<NoGate> {
+impl Host<Ungated> {
     pub fn new() -> Self {
         Self {
-            gate: NoGate,
+            gate: Ungated,
             modules: Vec::new(),
             directory: None,
-            processors: Vec::new(),
+            authorities: Vec::new(),
             essential: Vec::new(),
             externals: Vec::new(),
             authenticators: Vec::new(),
             operator_policy: OperatorPolicy::default(),
-            seatless: BTreeSet::new(),
+            grantless: BTreeSet::new(),
             database_url: None,
             addr: None,
             operator_addr: None,
@@ -129,12 +136,12 @@ impl Host<NoGate> {
             },
             modules: self.modules,
             directory: self.directory,
-            processors: self.processors,
+            authorities: self.authorities,
             essential: self.essential,
             externals: self.externals,
             authenticators: self.authenticators,
             operator_policy: self.operator_policy,
-            seatless: self.seatless,
+            grantless: self.grantless,
             database_url: self.database_url,
             addr: self.addr,
             operator_addr: self.operator_addr,

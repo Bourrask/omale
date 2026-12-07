@@ -15,7 +15,7 @@ pub struct NameSet {
 }
 
 impl Event for NameSet {
-    const SUBJECT: &'static str = "conformance.name.set";
+    const NAME: &'static str = "conformance.name.set";
 }
 
 #[derive(Default)]

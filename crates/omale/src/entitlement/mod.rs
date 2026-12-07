@@ -1,7 +1,7 @@
 //! Feature gating is applied by the host, never by module code: every
 //! module answers "is this allowed?" through one reviewable rule. The
-//! framework ships no commercial provider: grants come from the product's
-//! processors as events, and `Open` is an explicit no-gate posture.
+//! framework ships no provider beyond the grants one: grants come from the
+//! product's authorities as events, and `Open` is an explicit no-gate posture.
 
 mod gate;
 mod grant;

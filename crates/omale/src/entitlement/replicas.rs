@@ -30,7 +30,7 @@ impl GrantedLimit {
 }
 
 /// A module-local copy of [`crate::entitlement::Grant`]s with the host's
-/// semantics: one row per (processor, scope), the latest grant wins.
+/// semantics: one row per (authority, scope), the latest grant wins.
 pub mod grants {
     use super::*;
     use crate::entitlement::Grant;

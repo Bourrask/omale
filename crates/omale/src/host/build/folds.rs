@@ -17,21 +17,21 @@ pub(super) fn subscribe(
     bus_subs: &mut HashMap<String, Vec<BoundConsumer>>,
     host_pool: &PgPool,
     directory: Option<ModuleId>,
-    processors: HashSet<&'static str>,
+    authorities: HashSet<&'static str>,
 ) {
     bus_subs
-        .entry(MembershipChanged::SUBJECT.to_string())
+        .entry(MembershipChanged::NAME.to_string())
         .or_default()
         .push(BoundConsumer {
             module: "omale-host",
             deliver: membership_fold(host_pool.clone(), directory),
         });
     bus_subs
-        .entry(Grant::SUBJECT.to_string())
+        .entry(Grant::NAME.to_string())
         .or_default()
         .push(BoundConsumer {
             module: "omale-host",
-            deliver: grants_fold(host_pool.clone(), processors),
+            deliver: grants_fold(host_pool.clone(), authorities),
         });
 }
 
@@ -43,14 +43,14 @@ pub(crate) fn wrap_record_provenance(
     trust: Trust,
     deliver: DeliverFn,
     directory: Option<ModuleId>,
-    processors: &HashSet<&'static str>,
+    authorities: &HashSet<&'static str>,
 ) -> DeliverFn {
     enum Believe {
         Directory(Option<ModuleId>),
-        Processors(HashSet<&'static str>),
+        Authorities(HashSet<&'static str>),
     }
     let believe = match trust {
-        Trust::Processors => Believe::Processors(processors.clone()),
+        Trust::Authorities => Believe::Authorities(authorities.clone()),
         Trust::Directory => Believe::Directory(directory),
         Trust::Any => return deliver,
     };
@@ -59,8 +59,8 @@ pub(crate) fn wrap_record_provenance(
             Believe::Directory(dir) => {
                 (*dir != Some(env.source.as_str())).then_some("not the declared directory")
             }
-            Believe::Processors(set) => {
-                (!set.contains(env.source.as_str())).then_some("not a declared processor")
+            Believe::Authorities(set) => {
+                (!set.contains(env.source.as_str())).then_some("not a declared authority")
             }
         };
         match reason {

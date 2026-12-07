@@ -12,7 +12,7 @@ struct Boom {
     n: i64,
 }
 impl Event for Boom {
-    const SUBJECT: &'static str = "debug.boom";
+    const NAME: &'static str = "debug.boom";
 }
 
 struct Boomer;
@@ -276,7 +276,7 @@ struct Note {
     text: String,
 }
 impl Event for Note {
-    const SUBJECT: &'static str = "debug.note";
+    const NAME: &'static str = "debug.note";
 }
 struct Echo;
 impl Produces<Note> for Echo {}

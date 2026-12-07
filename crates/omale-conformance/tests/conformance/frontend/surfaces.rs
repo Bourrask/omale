@@ -217,7 +217,7 @@ async fn manifest_state_follows_the_entitlement_gate() -> anyhow::Result<()> {
                 ..Ui::new("gated")
             })
             .module(Ui::new("free"))
-            .processors(["billing"])
+            .authorities(["billing"])
             .authenticator(DevAuthenticator::default())
             .entitlement(Open),
     )

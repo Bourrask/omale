@@ -56,7 +56,7 @@ pub struct App {
 pub struct ContractSummary {
     pub module: String,
     pub produces: Vec<String>,
-    /// (subject, JSON schema of the event type).
+    /// (event name, JSON schema of the event type).
     pub produces_schemas: Vec<(String, serde_json::Value)>,
     pub consumes: Vec<String>,
     /// State copies, not business reactions.

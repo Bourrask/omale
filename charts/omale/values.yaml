@@ -84,7 +84,7 @@ credentialKey:
     key: ""
 
 # Extra env from existing Secrets, one variable per entry:
-#   OMALE_CFG_BILLING__API_KEY: { name: product-config, key: api_key }
+#   OMALE_CFG_MAILER__API_KEY: { name: product-config, key: api_key }
 secretEnv: {}
 
 # Whole Secrets/ConfigMaps as env (keys become variable names), e.g. a

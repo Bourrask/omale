@@ -1,4 +1,4 @@
-//! Grants from declared processors drive the entitlement gate; grants from
+//! Grants from declared authorities drive the entitlement gate; grants from
 //! anyone else are ignored.
 
 use omale::{DevAuthenticator, Grant, GrantSubject, Host, Open, SubjectId};
@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 fn host() -> Host<omale::Gated> {
     Host::new()
         .module(Premium)
-        .processors(["billing"])
+        .authorities(["billing"])
         .authenticator(DevAuthenticator::default())
         .entitlement(Open)
 }
@@ -27,8 +27,15 @@ fn grant(subject: GrantSubject, feature: &str) -> Grant {
 async fn a_per_subject_grant_unlocks_only_that_subject() -> anyhow::Result<()> {
     let app = omale::testing::spawn(host()).await?;
 
-    let (status, _) = app.req("GET", "/premium", Some("alice"), None).await?;
+    let (status, body) = app.req("GET", "/premium", Some("alice"), None).await?;
     assert_eq!(status, 403, "premium is not free");
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "error": "entitlement",
+            "reason": "feature 'premium.feature' is not granted",
+        })
+    );
 
     app.deliver(
         "billing",
@@ -62,7 +69,7 @@ async fn a_deployment_grant_unlocks_everyone() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn a_grant_from_a_non_processor_is_ignored() -> anyhow::Result<()> {
+async fn a_grant_from_a_non_authority_is_ignored() -> anyhow::Result<()> {
     let app = omale::testing::spawn(host()).await?;
     app.deliver("rogue", &grant(GrantSubject::Deployment, "premium.feature"))
         .await?;

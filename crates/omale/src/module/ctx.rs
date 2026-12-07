@@ -163,7 +163,7 @@ impl<M: Module> ModuleCtx<M> {
     /// fails the boot when unwired); prefer the declarative
     /// `requires_producer` on `Requirements` and `Schedule`.
     pub fn wired<E: crate::Event>(&self) -> bool {
-        self.rt.wiring.is_wired(E::SUBJECT)
+        self.rt.wiring.is_wired(E::NAME)
     }
 
     /// Prefixed with the module's id and served on the operator listener's

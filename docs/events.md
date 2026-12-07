@@ -18,13 +18,13 @@ pub struct TaskCreated {
 }
 
 impl Event for TaskCreated {
-    const SUBJECT: &'static str = "task.created";
+    const NAME: &'static str = "task.created";
 }
 ```
 
-On the wire the host prefixes the subject with the producer's id
-(`tasks.task.created`); subjects starting with `omale.` are shared and not
-prefixed. Give each subject one producer, and put events other modules
+On the wire the host prefixes the name with the producer's id
+(`tasks.task.created`); names starting with `omale.` are shared and not
+prefixed. Give each event one producer, and put events other modules
 consume in a small crate of their own, so consumers depend on the record, not
 on the producer.
 
@@ -134,7 +134,7 @@ validate: `Host::external("crm", &["contact.updated"])`.
 ## Record trust
 
 Records that decide who may do what declare `const TRUST: Trust` on the type:
-`Trust::Processors` (only from `Host::processors([...])`, e.g. `omale::Grant`),
+`Trust::Authorities` (only from `Host::authorities([...])`, e.g. `omale::Grant`),
 `Trust::Directory` (only from `Host::directory(...)`, e.g.
 `omale::MembershipChanged`) or `Trust::Any` (the default). The host checks the
 producer recorded on the envelope, never a payload field, on live delivery and

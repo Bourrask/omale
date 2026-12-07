@@ -10,7 +10,7 @@ struct Secret {
     x: i32,
 }
 impl Event for Secret {
-    const SUBJECT: &'static str = "x.secret";
+    const NAME: &'static str = "x.secret";
 }
 
 struct Forger;

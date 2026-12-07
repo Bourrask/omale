@@ -7,7 +7,7 @@ struct Rang {
     n: i32,
 }
 impl omale::Event for Rang {
-    const SUBJECT: &'static str = "rang";
+    const NAME: &'static str = "rang";
 }
 
 struct Trailing;
@@ -46,7 +46,7 @@ struct Tolled {
     n: i32,
 }
 impl omale::Event for Tolled {
-    const SUBJECT: &'static str = "tolled";
+    const NAME: &'static str = "tolled";
 }
 
 struct BareSnapshot;

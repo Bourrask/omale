@@ -1,7 +1,7 @@
 //! The canned grants replica pair: `Biller` emits and snapshots `Grant`s,
 //! `Metered` keeps the canned `omale::replicas::grants` copy. Compose with
-//! `.processors(["biller"])`: `Grant` is processor-only, so otherwise every
-//! fold rejects it.
+//! `.authorities(["biller"])`: `Grant` is authority-only, and every fold
+//! rejects it otherwise.
 
 use omale::{
     contract, enqueue, AppCtx, CheckSubject, Grant, GrantSubject, GrantedLimit, Module, ModuleCtx,

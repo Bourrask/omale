@@ -14,7 +14,7 @@ struct Noted {
     text: String,
 }
 impl Event for Noted {
-    const SUBJECT: &'static str = "conformance.noted";
+    const NAME: &'static str = "conformance.noted";
 }
 
 /// Staged by the `Noted` consumer — the second hop of a reaction chain.
@@ -23,7 +23,7 @@ struct Echoed {
     text: String,
 }
 impl Event for Echoed {
-    const SUBJECT: &'static str = "conformance.echoed";
+    const NAME: &'static str = "conformance.echoed";
 }
 
 struct Scribe;

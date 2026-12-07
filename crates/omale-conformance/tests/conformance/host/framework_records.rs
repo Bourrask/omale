@@ -58,7 +58,7 @@ fn every_framework_record_is_folded_by_the_host() {
     assert!(!defined.is_empty(), "the framework defines no record");
     let unfolded: Vec<_> = defined
         .iter()
-        .filter(|e| !host.contains(&format!(".entry({e}::SUBJECT.to_string())")))
+        .filter(|e| !host.contains(&format!(".entry({e}::NAME.to_string())")))
         .collect();
     assert!(
         unfolded.is_empty(),

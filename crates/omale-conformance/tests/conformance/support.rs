@@ -19,7 +19,7 @@ pub fn paid(feature: &str) -> Requirements {
     Requirements::feature(feature).when_unclaimed(Access::None)
 }
 
-/// A processor grant of `features` (source `billing`).
+/// An authority grant of `features` (source `billing`).
 pub fn grant(subject: GrantSubject, features: &[&str]) -> Grant {
     Grant {
         subject,

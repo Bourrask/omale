@@ -78,7 +78,7 @@ impl<M: Module> Schedule<M> {
     /// fires and `op host run-schedule` refuses it, but a config override for it
     /// is still accepted, letting config survive a composition change.
     pub fn requires_producer<E: crate::Event>(mut self) -> Self {
-        self.producers.push(E::SUBJECT);
+        self.producers.push(E::NAME);
         self
     }
 }

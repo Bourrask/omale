@@ -144,7 +144,7 @@ async fn a_forged_source_is_rejected_on_the_wire() -> anyhow::Result<()> {
     let app = omale::testing::spawn(
         Host::new()
             .module(Premium)
-            .processors(["billing"]) // only "billing" may mint grants
+            .authorities(["billing"]) // only "billing" may mint grants
             .authenticator(DevAuthenticator::default())
             .entitlement(Open)
             .relay_source(RelaySource::Log)
@@ -215,7 +215,7 @@ async fn each_slice_converges_its_own_host_folds_across_databases() -> anyhow::R
         Host::new()
             .module(Biller)
             .module(Premium)
-            .processors(["biller"])
+            .authorities(["biller"])
             .enabled_modules(slice.iter().copied())
             .authenticator(DevAuthenticator::default())
             .entitlement(Open)
@@ -264,7 +264,7 @@ async fn a_record_reaches_both_a_module_replica_and_every_slice() -> anyhow::Res
         let host = Host::new()
             .module(Biller)
             .module(Metered)
-            .processors(["biller"]);
+            .authorities(["biller"]);
         let host = match slice {
             Some(names) => host.enabled_modules(names.iter().copied()),
             None => host,

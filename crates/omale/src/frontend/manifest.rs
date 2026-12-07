@@ -136,8 +136,8 @@ pub enum UiState {
 pub(crate) struct ManifestState {
     pub shared: BTreeMap<String, String>,
     pub modules: Vec<ManifestSlot>,
-    /// `Host::seatless_roles`, for `?org=` contexts.
-    pub seatless: std::sync::Arc<std::collections::BTreeSet<String>>,
+    /// `Host::grantless_roles`, for `?org=` contexts.
+    pub grantless: std::sync::Arc<std::collections::BTreeSet<String>>,
 }
 
 /// A nav entry (children emptied), its own gate (`Module::nav_requires`,

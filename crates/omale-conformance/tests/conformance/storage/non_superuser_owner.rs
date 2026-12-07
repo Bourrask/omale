@@ -51,7 +51,7 @@ fn host() -> Host<omale::Gated> {
         .module(Vault::new())
         .module(Ledger)
         .module(Shelf::default())
-        .processors(["biller"])
+        .authorities(["biller"])
         .authenticator(DevAuthenticator::default())
         .entitlement(Open)
         .config_toml(DECLARED)

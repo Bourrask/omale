@@ -11,7 +11,7 @@ pub struct Ping {
 }
 
 impl Event for Ping {
-    const SUBJECT: &'static str = "conformance.ping";
+    const NAME: &'static str = "conformance.ping";
 }
 
 #[derive(Clone, Copy)]

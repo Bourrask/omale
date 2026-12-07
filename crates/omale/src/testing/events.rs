@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::TestApp;
 use crate::events::{relay_tick, relay_tick_log, Envelope, Event, RelayLease, RelaySource};
 
-/// Snapshot `E`'s JSON schema as `<dir>/<subject>.v<N>.json` and fail when the
+/// Snapshot `E`'s JSON schema as `<dir>/<name>.v<N>.json` and fail when the
 /// shape drifts at an unchanged `SCHEMA_VERSION`: a breaking payload change
 /// cannot ship without a version bump. The first run writes the snapshot (commit
 /// it); a new version snapshots to a new file, keeping the old one as a record.
@@ -14,7 +14,7 @@ use crate::events::{relay_tick, relay_tick_log, Envelope, Event, RelayLease, Rel
 pub fn assert_event_schema<E: Event>(dir: impl AsRef<std::path::Path>) -> anyhow::Result<()> {
     let dir = dir.as_ref();
     std::fs::create_dir_all(dir)?;
-    let path = dir.join(format!("{}.v{}.json", E::SUBJECT, E::SCHEMA_VERSION));
+    let path = dir.join(format!("{}.v{}.json", E::NAME, E::SCHEMA_VERSION));
     let current = serde_json::to_value(schemars::schema_for!(E))?;
     match std::fs::read(&path) {
         Ok(bytes) => {
@@ -25,7 +25,7 @@ pub fn assert_event_schema<E: Event>(dir: impl AsRef<std::path::Path>) -> anyhow
                      A breaking change must bump SCHEMA_VERSION and override Event::upcast; \
                      a purely additive change (new optional field with #[serde(default)]) may \
                      keep the version — delete {} and rerun to re-bless.",
-                    E::SUBJECT,
+                    E::NAME,
                     E::SCHEMA_VERSION,
                     path.display()
                 );
@@ -44,7 +44,7 @@ pub fn assert_event_schema<E: Event>(dir: impl AsRef<std::path::Path>) -> anyhow
 
 impl TestApp {
     /// Inject an event as if published by `source` — runs every subscribed
-    /// consumer transactionally (inbox dedup included). The wire subject is
+    /// consumer transactionally (inbox dedup included). The published name is
     /// resolved to `source`'s namespace, matching the relay. The
     /// envelope carries no org — see [`Self::deliver_org`] for the
     /// org-stamped shape an org-bound producer emits.
@@ -63,7 +63,7 @@ impl TestApp {
     ) -> anyhow::Result<()> {
         let env = Envelope {
             event_id: Uuid::new_v4(),
-            subject: crate::events::resolve_subject(source, E::SUBJECT),
+            subject: crate::events::published_name(source, E::NAME),
             schema_version: E::SCHEMA_VERSION,
             correlation_id: None,
             source: source.to_string(),
@@ -78,7 +78,7 @@ impl TestApp {
             .await
     }
 
-    /// Events currently staged in module outboxes for `E`'s subject —
+    /// Events currently staged in module outboxes for `E`'s name —
     /// assert against the outbox, not side effects.
     pub async fn staged<E: Event>(&self) -> anyhow::Result<Vec<E>> {
         let mut out = Vec::new();
@@ -86,7 +86,7 @@ impl TestApp {
             let rows: Vec<(serde_json::Value,)> = sqlx::query_as(&format!(
                 "SELECT payload FROM \"{schema}\"._omale_outbox WHERE subject = $1 ORDER BY seq"
             ))
-            .bind(E::SUBJECT)
+            .bind(E::NAME)
             .fetch_all(&self.app.host_pool)
             .await?;
             for (payload,) in rows {
@@ -175,11 +175,11 @@ impl TestApp {
     }
 
     /// Build an envelope for `E` with a chosen event_id and source. The
-    /// subject is resolved to `source`'s namespace.
+    /// name is resolved to `source`'s namespace.
     pub fn envelope<E: Event>(&self, event_id: Uuid, source: &str) -> Envelope {
         Envelope {
             event_id,
-            subject: crate::events::resolve_subject(source, E::SUBJECT),
+            subject: crate::events::published_name(source, E::NAME),
             schema_version: E::SCHEMA_VERSION,
             correlation_id: None,
             source: source.to_string(),

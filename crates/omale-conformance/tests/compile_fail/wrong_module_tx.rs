@@ -9,7 +9,7 @@ struct Ev {
     x: i32,
 }
 impl Event for Ev {
-    const SUBJECT: &'static str = "x.ev";
+    const NAME: &'static str = "x.ev";
 }
 
 struct A;

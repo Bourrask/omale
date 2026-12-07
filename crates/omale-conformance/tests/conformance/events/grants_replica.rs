@@ -1,5 +1,5 @@
 //! A module reads grants through a declared replica in its own schema, fed
-//! only by declared processors and bootstrapped from a snapshot when it
+//! only by declared authorities and bootstrapped from a snapshot when it
 //! joins late.
 
 use omale::{DevAuthenticator, Grant, GrantSubject, GrantedLimit, Host, Open, SubjectId};
@@ -9,7 +9,7 @@ fn both() -> Host<omale::Gated> {
     Host::new()
         .module(Biller)
         .module(Metered)
-        .processors(["biller"])
+        .authorities(["biller"])
         .authenticator(DevAuthenticator::default())
         .entitlement(Open)
 }
@@ -44,7 +44,7 @@ async fn the_replica_folds_grants_and_reads_limits() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn a_grant_from_a_non_processor_never_reaches_the_fold() -> anyhow::Result<()> {
+async fn a_grant_from_a_non_authority_never_reaches_the_fold() -> anyhow::Result<()> {
     let app = omale::testing::spawn(both()).await?;
     let metered = app.module_ctx::<Metered>("metered");
 
@@ -69,13 +69,13 @@ async fn a_grant_from_a_non_processor_never_reaches_the_fold() -> anyhow::Result
 }
 
 #[tokio::test]
-async fn a_late_joining_replica_bootstraps_from_the_processor_snapshot() -> anyhow::Result<()> {
-    // Boot 1: the processor alone, so its relayed outbox rows are gone by
+async fn a_late_joining_replica_bootstraps_from_the_authority_snapshot() -> anyhow::Result<()> {
+    // Boot 1: the authority alone; its relayed outbox rows are gone by
     // the time the replica joins.
     let first = omale::testing::spawn(
         Host::new()
             .module(Biller)
-            .processors(["biller"])
+            .authorities(["biller"])
             .authenticator(DevAuthenticator::default())
             .entitlement(Open),
     )
@@ -90,7 +90,7 @@ async fn a_late_joining_replica_bootstraps_from_the_processor_snapshot() -> anyh
     assert_eq!(
         metered_limit(&second.module_ctx::<Metered>("metered"), "alice").await?,
         GrantedLimit::Bounded(7),
-        "the replica was bootstrapped from the processor's current truth"
+        "the replica was bootstrapped from the authority's current truth"
     );
     Ok(())
 }

@@ -97,7 +97,7 @@ async fn spawn() -> anyhow::Result<omale::testing::TestApp> {
             .module(Premium)
             .module(Bare)
             .directory("dir")
-            .processors(["billing"])
+            .authorities(["billing"])
             .authenticator(DevAuthenticator::default())
             .entitlement(Open),
     )
@@ -224,9 +224,9 @@ async fn widget_state_follows_module_and_own_gate() -> anyhow::Result<()> {
     assert_eq!(widgets(&doc, "plans")["usage"].1, "enabled");
     assert_eq!(widgets(&doc, "premium")["teaser"].1, "enabled");
 
-    // alice: through her seat in acme, and in acme's context.
+    // alice: through her acme membership, and in acme's context.
     let doc = get("alice", "").await;
-    assert_eq!(widgets(&doc, "plans")["usage"].1, "enabled", "acme seat");
+    assert_eq!(widgets(&doc, "plans")["usage"].1, "enabled", "acme member");
     let doc = get("alice", "?org=acme").await;
     assert_eq!(widgets(&doc, "plans")["usage"].1, "enabled", "?org=acme");
 

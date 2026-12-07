@@ -223,7 +223,7 @@ async fn a_deselected_producer_without_a_wire_is_unwired_here() -> anyhow::Resul
 }
 
 /// A producer whose records the host rejects (a grant producer that is not
-/// a declared processor) does not wire the edge.
+/// a declared authority) does not wire the edge.
 #[tokio::test]
 async fn an_untrusted_record_producer_does_not_wire() -> anyhow::Result<()> {
     use omale_conformance::{Biller, Premium};
@@ -236,13 +236,13 @@ async fn an_untrusted_record_producer_does_not_wire() -> anyhow::Result<()> {
     )
     .await?;
     let mc = untrusted.module_ctx::<Premium>("premium");
-    assert!(!mc.wired::<Grant>(), "biller is not a declared processor");
+    assert!(!mc.wired::<Grant>(), "biller is not a declared authority");
 
     let trusted = omale::testing::spawn(
         Host::new()
             .module(Biller)
             .module(Premium)
-            .processors(["biller"])
+            .authorities(["biller"])
             .authenticator(DevAuthenticator::default())
             .entitlement(Open),
     )

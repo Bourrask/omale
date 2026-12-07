@@ -1,11 +1,11 @@
 //! The host's builder settings other than module registration.
 
-use super::{Host, NoGate};
+use super::{Host, Ungated};
 use crate::events::RelaySource;
 use crate::module::ModuleId;
 use crate::tenancy::Authenticator;
 
-impl Host<NoGate> {
+impl Host<Ungated> {
     /// The tenancy and org-profile source: records whose type declares
     /// `Trust::Directory` are accepted only from this module.
     pub fn directory(mut self, id: ModuleId) -> Self {
@@ -13,11 +13,17 @@ impl Host<NoGate> {
         self
     }
 
-    /// Records whose type declares `Trust::Processors` (grants, …) are
-    /// believed only from these modules.
-    pub fn processors(mut self, ids: impl IntoIterator<Item = ModuleId>) -> Self {
-        self.processors.extend(ids);
+    /// The modules allowed to issue records whose type declares
+    /// `Trust::Authorities` (grants, …): a licence file, an admin tool, a
+    /// rollout rule, a payment flow. Such records are believed only from them.
+    pub fn authorities(mut self, ids: impl IntoIterator<Item = ModuleId>) -> Self {
+        self.authorities.extend(ids);
         self
+    }
+
+    #[deprecated(note = "renamed to authorities")]
+    pub fn processors(self, ids: impl IntoIterator<Item = ModuleId>) -> Self {
+        self.authorities(ids)
     }
 
     /// Never gate these, whatever they declare. Only the host can say so: a
@@ -27,12 +33,12 @@ impl Host<NoGate> {
         self
     }
 
-    /// Declares subjects produced outside the host, so contract validation can
-    /// still require a producer for every consumed subject.
-    pub fn external(mut self, source: &str, subjects: &[&str]) -> Self {
+    /// Declares events produced outside the host (by their published names) for
+    /// contract validation, which requires a producer for every consumed event.
+    pub fn external(mut self, source: &str, names: &[&str]) -> Self {
         self.externals.push((
             source.to_string(),
-            subjects.iter().map(|s| s.to_string()).collect(),
+            names.iter().map(|s| s.to_string()).collect(),
         ));
         self
     }
@@ -88,17 +94,26 @@ impl<S> Host<S> {
         self
     }
 
-    /// Membership roles that hold no seat (e.g. someone who pays, not someone
-    /// who uses): the org's grants never give them feature access, at any
-    /// gate. Their own grants still count, and membership itself is
-    /// unaffected. Default: every role holds a seat.
-    pub fn seatless_roles<I, T>(mut self, roles: I) -> Self
+    /// Members with these roles don't receive the org's grants (e.g. an
+    /// accountant or an auditor who belongs to the org without using its
+    /// features), at any gate. Their own grants still count, and membership
+    /// itself is unaffected. Default: every role receives them.
+    pub fn grantless_roles<I, T>(mut self, roles: I) -> Self
     where
         I: IntoIterator<Item = T>,
         T: Into<String>,
     {
-        self.seatless.extend(roles.into_iter().map(Into::into));
+        self.grantless.extend(roles.into_iter().map(Into::into));
         self
+    }
+
+    #[deprecated(note = "renamed to grantless_roles")]
+    pub fn seatless_roles<I, T>(self, roles: I) -> Self
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<String>,
+    {
+        self.grantless_roles(roles)
     }
 
     /// Default true; never disable on a serving deployment. Without relay

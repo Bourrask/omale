@@ -8,11 +8,11 @@ use super::{Check, CheckSubject, Entitlement, Level, Verdict};
 use crate::events::{DeliverFn, Delivery, Envelope, Event, Trust};
 use crate::tenancy::{OrgId, SubjectId};
 
-/// Emitted by processor modules (payments, licence import, trials, …) and
-/// believed only from them. An event rather than a call so enforcement reads
-/// local state and never round-trips a payment service. Each grant is the
-/// current truth for its (source, scope): re-emitting replaces the prior one,
-/// and an empty grant revokes.
+/// Emitted by authority modules (a licence import, an admin tool, a rollout
+/// rule, a payment flow, …) and believed only from them. An event rather than
+/// a call: enforcement reads local state and never round-trips the issuer.
+/// Each grant is the current truth for its (source, scope): re-emitting
+/// replaces the prior one, and an empty grant revokes.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Grant {
     pub subject: GrantSubject,
@@ -52,12 +52,12 @@ impl GrantSubject {
 }
 
 impl Event for Grant {
-    const SUBJECT: &'static str = "omale.grant";
-    const TRUST: Trust = Trust::Processors;
+    const NAME: &'static str = "omale.grant";
+    const TRUST: Trust = Trust::Authorities;
 }
 
-/// Always composed ahead of the product's provider, so a purchase grants a
-/// feature with no product code.
+/// Always composed ahead of the product's provider: an authority's grant
+/// unlocks a feature with no product code.
 pub struct GrantProvider {
     pub(crate) pool: sqlx::PgPool,
 }
@@ -102,13 +102,13 @@ impl Entitlement for GrantProvider {
     }
 }
 
-pub(crate) fn grants_fold(pool: sqlx::PgPool, processors: HashSet<&'static str>) -> DeliverFn {
+pub(crate) fn grants_fold(pool: sqlx::PgPool, authorities: HashSet<&'static str>) -> DeliverFn {
     Arc::new(move |env: Envelope, payload: serde_json::Value| {
         let pool = pool.clone();
-        let is_processor = processors.contains(env.source.as_str());
+        let is_authority = authorities.contains(env.source.as_str());
         Box::pin(async move {
-            if !is_processor {
-                return Ok(Delivery::Rejected("not a declared processor"));
+            if !is_authority {
+                return Ok(Delivery::Rejected("not a declared authority"));
             }
             let ev: Grant = serde_json::from_value(payload)?;
             let GrantScope { kind, id } = ev.subject.scope();

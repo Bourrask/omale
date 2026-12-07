@@ -20,7 +20,7 @@ pub struct SecretNoted {
 }
 
 impl Event for SecretNoted {
-    const SUBJECT: &'static str = "conformance.secret.noted";
+    const NAME: &'static str = "conformance.secret.noted";
 }
 
 impl Produces<SecretNoted> for Vault {}

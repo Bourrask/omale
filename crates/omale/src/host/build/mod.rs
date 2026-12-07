@@ -60,10 +60,10 @@ impl Host<Gated> {
         let checked = self.check_contracts(&pre.selection)?;
 
         let product = bind::ProductFacts::of(&self.modules, &checked.wiring, &pre.selection);
-        let seatless = Arc::new(self.seatless.clone());
+        let grantless = Arc::new(self.grantless.clone());
         let modules = std::mem::take(&mut self.modules);
         let mut bound = self
-            .binder(&conn, &pre.listen, &checked, &seatless)
+            .binder(&conn, &pre.listen, &checked, &grantless)
             .bind_all(modules, &pre.selection, pre.config_sections)
             .await?;
         let declared = self
@@ -88,7 +88,7 @@ impl Host<Gated> {
             pre.auth_chain,
             &conn.ctx,
             checked.shared,
-            &seatless,
+            &grantless,
         );
         conn.metrics.set_topology(
             assemble::topology(&bound, self.relay_source, product.metric_edges, &declared),
@@ -124,7 +124,7 @@ impl Host<Gated> {
         conn: &'a connect::Connected,
         listen: &'a settings::Listen,
         checked: &'a Checked,
-        seatless: &'a Arc<std::collections::BTreeSet<String>>,
+        grantless: &'a Arc<std::collections::BTreeSet<String>>,
     ) -> bind::Binder<'a> {
         bind::Binder {
             host_pool: &conn.host_pool,
@@ -137,9 +137,9 @@ impl Host<Gated> {
             trust: &checked.trust,
             producer_of: &checked.graph.producer_of,
             directory: self.directory,
-            processors: self.processors.iter().copied().collect(),
+            authorities: self.authorities.iter().copied().collect(),
             essential: &self.essential,
-            seatless,
+            grantless,
             entitlement: bind::effective_entitlement(&conn.host_pool, &self.gate),
         }
     }
@@ -176,7 +176,7 @@ impl Host<Gated> {
             &mut bound.bus_subs,
             host_pool,
             self.directory,
-            self.processors.iter().copied().collect(),
+            self.authorities.iter().copied().collect(),
         );
         declared::apply_at_boot(&declared, &input.host_settings, self.op_mode).await?;
         Ok(declared)

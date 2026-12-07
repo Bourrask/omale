@@ -19,7 +19,7 @@ pub struct MembershipChanged {
 }
 
 impl Event for MembershipChanged {
-    const SUBJECT: &'static str = "omale.membership.changed";
+    const NAME: &'static str = "omale.membership.changed";
     const TRUST: Trust = Trust::Directory;
 }
 

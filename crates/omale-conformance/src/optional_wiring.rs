@@ -18,7 +18,7 @@ pub struct Paid {
 }
 
 impl Event for Paid {
-    const SUBJECT: &'static str = "optional.paid";
+    const NAME: &'static str = "optional.paid";
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -27,7 +27,7 @@ pub struct Joined {
 }
 
 impl Event for Joined {
-    const SUBJECT: &'static str = "optional.joined";
+    const NAME: &'static str = "optional.joined";
 }
 
 pub struct Payments;

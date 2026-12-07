@@ -154,7 +154,7 @@ fn host() -> Host {
         .module(Desk)
         .module(Vault)
         .module(Plain)
-        .processors(["billing"])
+        .authorities(["billing"])
         .authenticator(DevAuthenticator::default())
 }
 

@@ -38,7 +38,7 @@ pub struct TaskCreated {
 impl Event for TaskCreated {
     // The host prefixes the producing module's id: published as
     // `tasks.task.created`.
-    const SUBJECT: &'static str = "task.created";
+    const NAME: &'static str = "task.created";
 }
 
 pub struct Tasks;

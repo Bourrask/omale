@@ -50,13 +50,13 @@ async fn the_quickstart_works_for_the_default_dev_subject() -> anyhow::Result<()
 }
 
 #[test]
-fn subjects_leave_the_module_prefix_to_the_host() {
-    // The host publishes `<module>.<SUBJECT>`, so a subject repeating the
+fn event_names_leave_the_module_prefix_to_the_host() {
+    // The host publishes `<module>.<NAME>`: a name repeating the
     // module id would go out as `tasks.tasks.…`.
     assert!(
-        !TaskCreated::SUBJECT.starts_with("tasks."),
+        !TaskCreated::NAME.starts_with("tasks."),
         "{}",
-        TaskCreated::SUBJECT
+        TaskCreated::NAME
     );
 }
 
@@ -254,7 +254,7 @@ async fn required_consumer_without_producer_refuses_to_build() {
         x: i32,
     }
     impl omale::Event for Phantom {
-        const SUBJECT: &'static str = "phantom.event";
+        const NAME: &'static str = "phantom.event";
     }
     struct Orphan;
     #[async_trait::async_trait]

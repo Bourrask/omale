@@ -252,8 +252,8 @@ struct ManifestQuery {
     /// Evaluate each surface as the gate would on the module's
     /// `/orgs/{org_id}/…` routes. The caller must be a live member of the org
     /// (403 otherwise; 401 without a subject). A surface locked here may still
-    /// be served on subject-level routes through a seat in another org. Omit
-    /// for the subject-level answer.
+    /// be served on subject-level routes through a membership in another org.
+    /// Omit for the subject-level answer.
     org: Option<String>,
 }
 
@@ -278,7 +278,7 @@ async fn serve_manifest(
         // The operator passes every gate; the org context changes nothing.
         (Some(_), Some(s)) if s.operator => OrgContext::Unscoped,
         (Some(id), Some(_)) => {
-            match crate::entitlement::org_context(&parts.extensions, &id, &manifest.seatless)
+            match crate::entitlement::org_context(&parts.extensions, &id, &manifest.grantless)
                 .await?
             {
                 Some(org) => org,

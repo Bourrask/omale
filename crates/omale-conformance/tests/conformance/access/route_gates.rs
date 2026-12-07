@@ -1,6 +1,6 @@
 //! Route-level feature gates follow the same rules as module gates. A
-//! subject-level route also passes for a seat in an entitled org, but a
-//! seatless member (a "biller") gets nothing through the org.
+//! subject-level route also passes for a membership in an entitled org, but a
+//! grantless member (a "biller") gets nothing through the org.
 
 use crate::support::{grant, paid, UI};
 use std::collections::BTreeMap;
@@ -103,14 +103,14 @@ async fn observe_refusal(resp: axum::response::Response) -> axum::response::Resp
     match resp.extensions().get::<omale::GateRefused>().cloned() {
         Some(r) => (
             resp.status(),
-            axum::Json(serde_json::json!({ "feature": r.feature, "seat": r.seat })),
+            axum::Json(serde_json::json!({ "feature": r.feature, "org_member": r.org_member })),
         )
             .into_response(),
         None => resp,
     }
 }
 
-/// A module-level gate on org-scoped routes: seatless applies here too.
+/// A module-level gate on org-scoped routes: grantless applies here too.
 struct Team;
 
 impl Module for Team {
@@ -138,8 +138,8 @@ fn base() -> Host {
         .module(Tools)
         .module(Team)
         .directory("dir")
-        .processors(["billing"])
-        .seatless_roles(["biller"])
+        .authorities(["billing"])
+        .grantless_roles(["biller"])
         .authenticator(DevAuthenticator::default())
 }
 
@@ -156,7 +156,7 @@ fn org(id: &str) -> GrantSubject {
 }
 
 /// acme holds reports + export + team; globex holds nothing.
-/// alice: acme member (+ globex member). carol: acme biller (seatless).
+/// alice: acme member (+ globex member). carol: acme biller (grantless).
 /// bob: globex member. dave: in no org.
 async fn seeded(host: Host<omale::Gated>) -> anyhow::Result<omale::testing::TestApp> {
     let app = omale::testing::spawn(host).await?;
@@ -217,17 +217,17 @@ async fn a_route_requires_its_own_feature() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn subject_routes_pass_through_a_seat_in_an_entitled_org() -> anyhow::Result<()> {
+async fn subject_routes_pass_through_a_membership_in_an_entitled_org() -> anyhow::Result<()> {
     let app = seeded(base().entitlement(Open)).await?;
     assert_eq!(
         status(&app, "/tools/reports", "alice").await,
         200,
-        "alice holds a seat in acme"
+        "alice is a member of acme"
     );
     assert_eq!(
         status(&app, "/tools/reports", "carol").await,
         403,
-        "a biller holds no seat"
+        "a biller receives no org grants"
     );
     assert_eq!(status(&app, "/tools/reports", "bob").await, 403, "globex");
     assert_eq!(status(&app, "/tools/reports", "dave").await, 403, "no org");
@@ -245,7 +245,7 @@ async fn org_routes_check_the_path_org_only() -> anyhow::Result<()> {
         assert_eq!(status(&app, path, "carol").await, 403, "biller: {path}");
         assert_eq!(status(&app, path, "bob").await, 403, "non-member: {path}");
     }
-    // alice's seat in acme confers nothing while acting in globex.
+    // alice's acme membership confers nothing while acting in globex.
     for path in ["/tools/orgs/globex/reports", "/tools/orgs/globex/export"] {
         assert_eq!(status(&app, path, "alice").await, 403, "{path}");
     }
@@ -256,7 +256,7 @@ async fn org_routes_check_the_path_org_only() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn a_refusal_names_its_feature_and_the_seat_to_outer_layers() -> anyhow::Result<()> {
+async fn a_refusal_names_its_feature_and_the_membership_to_outer_layers() -> anyhow::Result<()> {
     let app = seeded(base().entitlement(Open)).await?;
     let refusal = |org: &'static str, who: &'static str| {
         let app = &app;
@@ -273,20 +273,20 @@ async fn a_refusal_names_its_feature_and_the_seat_to_outer_layers() -> anyhow::R
     };
     let (s, body) = refusal("acme", "alice").await;
     assert_eq!((s.as_u16(), body.as_str()), (200, Some("audited")));
-    // A seat in an org lacking the feature: the org's refusal.
+    // A member of an org lacking the feature: the org's refusal.
     let (s, body) = refusal("globex", "alice").await;
     assert_eq!(s, 403);
     assert_eq!(
         body,
-        serde_json::json!({ "feature": "export", "seat": true })
+        serde_json::json!({ "feature": "export", "org_member": true })
     );
-    // No seat: a seatless member, a non-member.
+    // Not a receiving member: a grantless member, a non-member.
     for (org, who) in [("acme", "carol"), ("acme", "bob"), ("acme", "dave")] {
         let (s, body) = refusal(org, who).await;
         assert_eq!(s, 403, "{who}");
         assert_eq!(
             body,
-            serde_json::json!({ "feature": "export", "seat": false }),
+            serde_json::json!({ "feature": "export", "org_member": false }),
             "{who}"
         );
     }
@@ -348,7 +348,7 @@ async fn manifest_reflects_nav_requirements() -> anyhow::Result<()> {
     assert_eq!(dave["/ui/tools/export"], ("export".into(), "locked".into()));
 
     let alice = get("alice", "").await;
-    assert_eq!(alice["/ui/tools/export"].1, "enabled", "seat in acme");
+    assert_eq!(alice["/ui/tools/export"].1, "enabled", "member of acme");
     let alice_globex = get("alice", "?org=globex").await;
     assert_eq!(
         alice_globex["/ui/tools/export"].1, "locked",
@@ -356,7 +356,7 @@ async fn manifest_reflects_nav_requirements() -> anyhow::Result<()> {
     );
     // Pinned: the manifest does not know which routes a nav entry's page
     // calls; in globex it shows locked a page whose subject-level route
-    // alice's acme seat still serves.
+    // alice's acme membership still serves.
     assert_eq!(
         status(&app, "/tools/orgs/globex/export", "alice").await,
         403
@@ -418,10 +418,10 @@ async fn a_nav_requirement_naming_no_nav_entry_fails_boot() {
     assert!(err.to_string().contains("/ui/nowhere"), "{err}");
 }
 
-/// A veto aimed at the subject is final on a subject-level gate: a seat in an
-/// entitled org must not undo it, on the route or in the manifest.
+/// A veto aimed at the subject is final on a subject-level gate: a membership
+/// in an entitled org must not undo it, on the route or in the manifest.
 #[tokio::test]
-async fn a_subject_deny_is_not_undone_by_an_org_seat() -> anyhow::Result<()> {
+async fn a_subject_deny_is_not_undone_by_an_org_membership() -> anyhow::Result<()> {
     /// Suspends alice (subject checks only); abstains on everything else.
     struct Suspended;
     #[async_trait::async_trait]
@@ -429,7 +429,7 @@ async fn a_subject_deny_is_not_undone_by_an_org_seat() -> anyhow::Result<()> {
         async fn check(&self, req: &omale::Check) -> omale::Verdict {
             match &req.subject {
                 omale::CheckSubject::Subject(s) if s.0 == "alice" => {
-                    omale::Verdict::Deny("seat suspended".into())
+                    omale::Verdict::Deny("access suspended".into())
                 }
                 _ => omale::Verdict::Abstain,
             }
@@ -440,7 +440,7 @@ async fn a_subject_deny_is_not_undone_by_an_org_seat() -> anyhow::Result<()> {
     let (_, body) = app
         .req("GET", "/tools/reports", Some("alice"), None)
         .await?;
-    assert!(body.to_string().contains("seat suspended"), "{body}");
+    assert!(body.to_string().contains("access suspended"), "{body}");
     assert_eq!(status(&app, "/team/me", "alice").await, 403, "module gate");
     let (_, doc) = app
         .req("GET", "/manifest.json", Some("alice"), None)

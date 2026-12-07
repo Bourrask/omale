@@ -11,15 +11,15 @@ use omale::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// A record believed only from declared processors.
+/// A record believed only from declared authorities.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct Ledgered {
     entry: String,
 }
 
 impl Event for Ledgered {
-    const SUBJECT: &'static str = "omale.test.ledgered";
-    const TRUST: Trust = Trust::Processors;
+    const NAME: &'static str = "omale.test.ledgered";
+    const TRUST: Trust = Trust::Authorities;
 }
 
 /// A record believed only from the declared directory.
@@ -29,7 +29,7 @@ struct TeamClosed {
 }
 
 impl Event for TeamClosed {
-    const SUBJECT: &'static str = "omale.test.team_closed";
+    const NAME: &'static str = "omale.test.team_closed";
     const TRUST: Trust = Trust::Directory;
 }
 
@@ -39,7 +39,7 @@ struct NoteFiled {
 }
 
 impl Event for NoteFiled {
-    const SUBJECT: &'static str = "omale.test.note_filed";
+    const NAME: &'static str = "omale.test.note_filed";
 }
 
 /// The same subject as [`Ledgered`], declared without its trust rule: what a
@@ -50,7 +50,7 @@ struct LedgeredAnyone {
 }
 
 impl Event for LedgeredAnyone {
-    const SUBJECT: &'static str = "omale.test.ledgered";
+    const NAME: &'static str = "omale.test.ledgered";
 }
 
 #[derive(Clone, Default)]
@@ -106,7 +106,7 @@ fn host(watcher: Watcher) -> Host<omale::Gated> {
     Host::new()
         .module(watcher)
         .directory("dir")
-        .processors(["ledger"])
+        .authorities(["ledger"])
         .authenticator(DevAuthenticator::default())
         .entitlement(Open)
 }
@@ -122,7 +122,7 @@ fn team_closed() -> TeamClosed {
 }
 
 #[tokio::test]
-async fn processor_records_reach_modules_only_from_declared_processors() -> anyhow::Result<()> {
+async fn authority_records_reach_modules_only_from_declared_authorities() -> anyhow::Result<()> {
     let watcher = Watcher::default();
     let app = omale::testing::spawn(host(watcher.clone())).await?;
 
@@ -188,7 +188,7 @@ async fn two_trust_declarations_for_one_subject_fail_the_boot() -> anyhow::Resul
             .module(Watcher::default())
             .module(Lenient::default())
             .directory("dir")
-            .processors(["ledger"])
+            .authorities(["ledger"])
             .authenticator(DevAuthenticator::default())
             .entitlement(Open),
     )
@@ -200,7 +200,7 @@ async fn two_trust_declarations_for_one_subject_fail_the_boot() -> anyhow::Resul
         "omale.test.ledgered",
         "watcher",
         "lenient",
-        "Processors",
+        "Authorities",
         "Any",
     ] {
         assert!(msg.contains(part), "{part:?} missing from: {msg}");
@@ -259,7 +259,7 @@ fn ledger_host(producer: &'static str, books: Books) -> Host<omale::Gated> {
     Host::new()
         .module(Ledger { name: producer })
         .module(books)
-        .processors(["ledger"])
+        .authorities(["ledger"])
         .authenticator(DevAuthenticator::default())
         .entitlement(Open)
 }
@@ -271,14 +271,14 @@ async fn snapshot_bootstrap_is_held_to_the_same_trust() -> anyhow::Result<()> {
     assert_eq!(
         trusted.0.seen(),
         ["e-1"],
-        "a declared processor's snapshot feeds the replica"
+        "a declared authority's snapshot feeds the replica"
     );
 
     let forged = Books::default();
     let _app = omale::testing::spawn(ledger_host("rogue", forged.clone())).await?;
     assert!(
         forged.0.seen().is_empty(),
-        "a snapshot from a module that is not a declared processor fed the replica"
+        "a snapshot from a module that is not a declared authority fed the replica"
     );
     Ok(())
 }

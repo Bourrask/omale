@@ -9,7 +9,7 @@ use std::sync::Arc;
 use aide::axum::ApiRouter;
 
 use super::app_ctx::AppCtx;
-use super::{Host, NoGate};
+use super::{Host, Ungated};
 use crate::entitlement::Requirements;
 use crate::events::{Contract, DeliverFn, Necessity, SnapshotFn};
 use crate::frontend::Frontend;
@@ -40,7 +40,7 @@ pub(crate) struct PendingModule {
     pub(crate) consumer_meta: Vec<ConsumerMeta>,
     /// Kept outside the bind closure for module selection to tell "producer
     /// disabled here" apart from "producer never declared a snapshot".
-    pub(crate) snapshot_subjects: Vec<&'static str>,
+    pub(crate) snapshot_names: Vec<&'static str>,
     pub(crate) mount_at_root: bool,
     pub(crate) frontend: Option<Frontend>,
     pub(crate) ops: Vec<ErasedOp>,
@@ -52,7 +52,7 @@ pub(crate) struct PendingModule {
 }
 
 pub(crate) struct ConsumerMeta {
-    pub(crate) subject: &'static str,
+    pub(crate) name: &'static str,
     pub(crate) necessity: Necessity,
     /// A `replicates:` edge rather than a plain consumer.
     pub(crate) replica: bool,
@@ -81,7 +81,7 @@ pub(crate) struct BoundSnapshot {
     pub(crate) snapshot: SnapshotFn,
 }
 
-impl Host<NoGate> {
+impl Host<Ungated> {
     /// There is no `remove`: composition is additive, decided in the binary.
     pub fn module<M: Module>(mut self, module: M) -> Self {
         let module = Arc::new(module);
@@ -103,12 +103,12 @@ impl Host<NoGate> {
                 .consumers
                 .iter()
                 .map(|c| ConsumerMeta {
-                    subject: c.subject,
+                    name: c.name,
                     necessity: c.necessity,
                     replica: c.replica,
                 })
                 .collect(),
-            snapshot_subjects: contract.snapshots.iter().map(|s| s.subject).collect(),
+            snapshot_names: contract.snapshots.iter().map(|s| s.name).collect(),
             mount_at_root: module.mount_at_root(),
             frontend: module.frontend(),
             ops: module
@@ -161,7 +161,7 @@ async fn setup<M: Module>(
         .consumers
         .into_iter()
         .map(|c| BoundDelivery {
-            subject: c.subject.to_string(),
+            subject: c.name.to_string(),
             deliver: (c.binder)(any.clone(), rt.clone()),
             replica: c.replica,
         })
@@ -170,7 +170,7 @@ async fn setup<M: Module>(
         .snapshots
         .into_iter()
         .map(|s| BoundSnapshot {
-            subject: s.subject.to_string(),
+            subject: s.name.to_string(),
             schema_version: s.schema_version,
             snapshot: (s.binder)(any.clone(), rt.clone()),
         })

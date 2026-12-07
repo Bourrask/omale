@@ -20,7 +20,7 @@ pub(super) fn routers(
     auth_chain: AuthChain,
     ctx: &AppCtx,
     shared: BTreeMap<String, String>,
-    seatless: &Arc<BTreeSet<String>>,
+    grantless: &Arc<BTreeSet<String>>,
 ) -> (axum::Router, Assembled) {
     let chain: Arc<AuthChain> = Arc::new(auth_chain);
     let router = assemble_router(
@@ -28,7 +28,7 @@ pub(super) fn routers(
         ManifestState {
             shared: shared.clone(),
             modules: std::mem::take(&mut bound.manifest_slots),
-            seatless: seatless.clone(),
+            grantless: grantless.clone(),
         },
         chain.clone(),
         ctx,
@@ -40,7 +40,7 @@ pub(super) fn routers(
         ManifestState {
             shared,
             modules: std::mem::take(&mut bound.operator_manifest_slots),
-            seatless: seatless.clone(),
+            grantless: grantless.clone(),
         },
         chain,
         ctx,

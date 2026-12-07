@@ -15,7 +15,7 @@ struct Noted {
     text: String,
 }
 impl Event for Noted {
-    const SUBJECT: &'static str = "conformance.noted";
+    const NAME: &'static str = "conformance.noted";
 }
 
 /// Staged by the `Noted` consumer — the second hop.
@@ -24,14 +24,14 @@ struct Echoed {
     text: String,
 }
 impl Event for Echoed {
-    const SUBJECT: &'static str = "conformance.echoed";
+    const NAME: &'static str = "conformance.echoed";
 }
 
 /// Its consumer always fails: retried, then dead-lettered.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct Doomed {}
 impl Event for Doomed {
-    const SUBJECT: &'static str = "conformance.doomed";
+    const NAME: &'static str = "conformance.doomed";
 }
 
 struct Tracer;
