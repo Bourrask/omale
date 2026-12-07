@@ -288,12 +288,37 @@ impl RelayTask {
                 _ = sleep(wait) => {}
                 _ = stopped() => break,
             }
-            match state.lease {
-                None => self.try_lead(&mut state).await,
-                Some(epoch) => self.lead(&mut state, epoch).await,
-            }
+            self.step(&mut state).await;
         }
         self.shut_down(state.lease).await;
+    }
+
+    /// A panic in a pass must not end the task: nothing restarts it, and the
+    /// module's outbox would stall while its lease kept standbys away. The
+    /// lease is released and the task stands by, as on any hand-over.
+    async fn step(&self, state: &mut Leadership) {
+        use futures::FutureExt;
+        let pass = async {
+            match state.lease {
+                None => self.try_lead(state).await,
+                Some(epoch) => self.lead(state, epoch).await,
+            }
+        };
+        let Err(panic) = std::panic::AssertUnwindSafe(pass).catch_unwind().await else {
+            return;
+        };
+        let module = self.module;
+        tracing::error!(
+            module,
+            error = super::bus::panic_message(panic.as_ref()),
+            "relay pass panicked; releasing the lease and standing by"
+        );
+        self.metrics.relay_error(module);
+        if let Some(epoch) = state.lease.take() {
+            self.release(epoch).await;
+        }
+        self.metrics.relay_active(module, false);
+        state.delay = TICK_BUSY;
     }
 
     async fn try_lead(&self, state: &mut Leadership) {

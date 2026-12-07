@@ -309,3 +309,74 @@ impl TestApp {
         Ok(n)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use crate::events::{
+        spawn_relay, Envelope, LeaseTiming, Publisher, RelayFleet, RelaySource, RelayTask,
+    };
+    use crate::testing::{spawn, StandIn};
+    use crate::{DevAuthenticator, Host, Open};
+
+    /// Panics on its first publish, then publishes normally.
+    #[derive(Default)]
+    struct PanicsOnce {
+        calls: AtomicUsize,
+        published: Mutex<Vec<uuid::Uuid>>,
+    }
+
+    #[async_trait::async_trait]
+    impl Publisher for PanicsOnce {
+        async fn publish(&self, env: &Envelope, _: &serde_json::Value) -> anyhow::Result<()> {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                panic!("transport bug");
+            }
+            self.published.lock().unwrap().push(env.event_id);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_relay_pass_that_panics_does_not_end_the_relay() -> anyhow::Result<()> {
+        let app = spawn(
+            Host::new()
+                .module(StandIn("src"))
+                .authenticator(DevAuthenticator::default())
+                .entitlement(Open),
+        )
+        .await?;
+        app.stage_raw("src", "thing.happened", &serde_json::json!({}))
+            .await?;
+
+        let publisher = Arc::new(PanicsOnce::default());
+        let fleet = RelayFleet::default();
+        let task = RelayTask {
+            host_pool: app.app.host_pool.clone(),
+            publisher: publisher.clone(),
+            module: "src",
+            schema: app.runtime("src").schema().to_string(),
+            holder: "supervision-test".into(),
+            timing: LeaseTiming::from_ttl(Duration::from_millis(600)),
+            source: RelaySource::Table,
+            metrics: app.app.bus.metrics.clone(),
+        };
+        spawn_relay(&fleet, task, None);
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while app.outbox_len("src").await? > 0 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        fleet.stop().await;
+        assert_eq!(
+            app.outbox_len("src").await?,
+            0,
+            "the relay died with the panic"
+        );
+        assert_eq!(publisher.published.lock().unwrap().len(), 1);
+        Ok(())
+    }
+}

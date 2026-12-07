@@ -3,6 +3,7 @@
 
 mod actor;
 mod consumer_config;
+mod consumer_panics;
 mod contract_macro;
 mod dead_letters;
 mod event_names;

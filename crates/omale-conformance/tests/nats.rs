@@ -542,3 +542,68 @@ async fn trace_context_crosses_the_wire() -> anyhow::Result<()> {
     assert_eq!(consumer.parent_span_id, Some(send.span_id));
     Ok(())
 }
+
+/// Panics on ping 2; the module is listed before the pinger, whose own
+/// consumer must still receive every ping off the same edge.
+struct Panicker;
+
+#[async_trait::async_trait]
+impl omale::Consumes<omale_conformance::Ping> for Panicker {
+    async fn handle(
+        &self,
+        ev: omale_conformance::Ping,
+        _tx: &mut omale::ModuleTx<'_, Self>,
+    ) -> anyhow::Result<omale::Ack> {
+        assert_ne!(ev.n, 2, "boom on ping 2");
+        Ok(omale::Ack::Done)
+    }
+}
+
+impl omale::Module for Panicker {
+    type Config = ();
+    fn name(&self) -> &'static str {
+        "panicker"
+    }
+    omale::contract! {
+        consumes: [omale_conformance::Ping],
+    }
+}
+
+#[tokio::test]
+async fn a_panicking_consumer_is_dead_lettered_off_the_wire() -> anyhow::Result<()> {
+    let Some(url) = nats_url() else {
+        eprintln!("skipping: OMALE_TEST_NATS_URL not set");
+        return Ok(());
+    };
+    let app = omale::testing::spawn(
+        Host::new()
+            .module(Panicker)
+            .module(Pinger::new(Mode::Count))
+            .authenticator(DevAuthenticator::default())
+            .entitlement(Open)
+            .relay_source(RelaySource::Log)
+            .nats(&url)
+            .nats_prefix(unique_prefix()),
+    )
+    .await?;
+
+    let mc = app.module_ctx::<Pinger>("pinger");
+    for n in 1..=4 {
+        produce_ping(&mc, n).await?;
+    }
+    app.drain().await?;
+    let mut applied = 0;
+    for _ in 0..300 {
+        applied = seen(&app).await;
+        if applied == 4 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(applied, 4, "the edge kept delivering after the panic");
+    let dead = app.dead_letters().await?;
+    assert_eq!(dead.len(), 1, "{dead:?}");
+    assert_eq!(dead[0].module, "panicker");
+    assert!(dead[0].error.contains("boom on ping 2"), "{dead:?}");
+    Ok(())
+}

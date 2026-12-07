@@ -92,7 +92,7 @@ impl Bus {
         let mut attempt = 0u32;
         loop {
             attempt += 1;
-            let err = match (c.deliver)(env.clone(), payload.clone()).await {
+            let err = match attempt_delivery(c, env, payload).await {
                 Ok(delivery) => {
                     self.settled(c, env, delivery, attempt);
                     return Ok(());
@@ -147,6 +147,35 @@ impl Bus {
                 record_outcome("done", attempt);
             }
         }
+    }
+}
+
+/// A panicking handler fails its attempt like one returning `Err`. Left to
+/// unwind, it would kill the task running the dispatch (a relay or a NATS
+/// edge), stranding every later event and never dead-lettering this one.
+async fn attempt_delivery(
+    c: &BoundConsumer,
+    env: &Envelope,
+    payload: &serde_json::Value,
+) -> anyhow::Result<Delivery> {
+    use futures::FutureExt;
+    let delivery = (c.deliver)(env.clone(), payload.clone());
+    match std::panic::AssertUnwindSafe(delivery).catch_unwind().await {
+        Ok(outcome) => outcome,
+        Err(panic) => Err(anyhow::anyhow!(
+            "consumer panicked: {}",
+            panic_message(panic.as_ref())
+        )),
+    }
+}
+
+pub(crate) fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
+    if let Some(s) = panic.downcast_ref::<&str>() {
+        s
+    } else if let Some(s) = panic.downcast_ref::<String>() {
+        s
+    } else {
+        "non-string panic payload"
     }
 }
 

@@ -67,26 +67,41 @@ impl Consumes<TaskCreated> for Digest {
 }
 ```
 
-`Digest`'s `Module` impl lists `contract! { consumes: [TaskCreated], }`. The
-handler's transaction also records the event id in the module's inbox, so a
-redelivered event is skipped. It is bound to the org the producer was bound
-to, so the consumer writes under that org's row-level security. A consumer
-whose event nothing in the product produces is a boot error.
+Inside a handler, `tx.config()` is the module's config, the same value a route
+reads with `mc.config()`. `tx.actor()` is the subject whose request caused the
+event.
 
-`tx.config()` reads the module's resolved config, the same value as
-`mc.config()`.
+Step 4. Give `digest` a migration that creates its `daily` table, with a primary
+key on `(org_id, day)` and `daily` listed in `org_tables`
+([Writing a module](first-module.md#2-add-a-migration)). List the consumer in
+`Digest`'s `Module` impl with `contract! { consumes: [TaskCreated], }`, and
+compose both modules in the host.
 
-## Delivery guarantees
+The handler's transaction also records the event id in `digest`'s inbox; a
+redelivered event is skipped. The handler runs as the same org as the request
+that created the task: `digest` writes under that org's row-level security.
 
-- **At least once, effect once.** The outbox survives crashes; the inbox
-  absorbs duplicates. Side effects outside the database (an email, an HTTP
-  call) can still repeat: make them idempotent or record them first.
-- **Order.** One module's events are published in outbox order, and the relay
-  stops at the first failure instead of skipping ahead. Over NATS, order holds
-  per subject, not across subjects.
-- **Failures.** A handler returning `Err` is retried, then dead-lettered
-  ([Failures](#failures)).
-- **Rejections.** `Ok(Ack::Rejected("reason"))` records a domain no-op; it is
+## What can go wrong
+
+| Symptom                                                                                                          | Cause and fix                                                                                                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``the trait bound `Tasks: Produces<_>` is not satisfied`` at `enqueue`                                           | `tasks` does not declare the event. Add `impl Produces<TaskCreated> for Tasks {}`.                                                                                                           |
+| ``the trait bound `Digest: Consumes<TaskCreated>` is not satisfied`` at `contract!`                              | The contract lists an event without the trait impl. Add the impl.                                                                                                                            |
+| Boot fails with `module 'digest' consumes 'tasks.task.created', but no module composed in this host produces it` | Compose the producer. If a system outside the product produces it, declare it with `Host::external(...)`. If `digest` can live without it, make the dependency [optional](#optional-wiring). |
+| Boot fails with `event name '...' is produced by both '...' and '...'`                                           | Two modules use the same event name. Rename one.                                                                                                                                             |
+| An event lands in the dead-letter table                                                                          | The handler kept failing. See [Failures](#failures).                                                                                                                                         |
+
+## Details
+
+### Delivery guarantees
+
+- **Events may arrive more than once; your database changes apply once.** The
+  outbox survives crashes and the inbox absorbs duplicates. Effects outside the
+  database (an email, an HTTP call) can still repeat, so make them idempotent
+  (safe to repeat) or record them first.
+- **Order.** One module's events go out in outbox order. The relay stops at a
+  failure instead of skipping ahead.
+- **Rejections.** `Ok(Ack::Rejected("reason"))` records a domain no-op. It is
   never retried or dead-lettered.
 - **Who did it.** `tx.actor()` is carried along reaction chains. An event a
   handler emits names the same actor as the event it handled.
@@ -114,9 +129,8 @@ down:
 - On a `Schedule`, it leaves the schedule unregistered.
 - In `Module::requires`, it covers the whole module.
 
-A handler returning `Err` is retried (three attempts, short backoff), then
-the event is dead-lettered into `omale.dlq` with the error and the full
-envelope. If even that write fails, the event stays in the outbox.
+`mc.wired::<TaskCreated>()` answers the same question anywhere else. The answer
+is fixed for the life of the process.
 
 An external event is one produced outside the product, for example by a CRM.
 Declare it with `Host::external("crm", &["contact.updated"])`, so its consumers
