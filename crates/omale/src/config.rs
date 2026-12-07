@@ -13,23 +13,9 @@ const ENV_PREFIX: &str = "OMALE_CFG_";
 /// `host` is therefore a reserved module name.
 pub(crate) const HOST_SECTION: &str = "host";
 
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct HostSettings {
-    pub(crate) apply_declared: ApplyDeclared,
-    /// Raised by the deployment with each config change: an old pod
-    /// restarting mid-rollout cannot apply stale declared resources over newer
-    /// ones.
-    pub(crate) declared_generation: Option<u64>,
-}
+mod host;
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum ApplyDeclared {
-    #[default]
-    Off,
-    Boot,
-}
+pub(crate) use host::{ApplyDeclared, HostSettings};
 
 /// Lowest layer first.
 pub(crate) struct Sources<'a> {
@@ -91,7 +77,8 @@ pub(crate) fn resolve(src: Sources<'_>, registered: &[&'static str]) -> anyhow::
         declared,
         ..
     } = acc;
-    let host = section_into(HOST_SECTION, sections.remove(HOST_SECTION))?;
+    let host: HostSettings = section_into(HOST_SECTION, sections.remove(HOST_SECTION))?;
+    host.check()?;
     let declared = overlay_layers(declared);
     Ok(Resolved {
         sections,

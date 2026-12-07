@@ -254,3 +254,26 @@ async fn the_test_host_takes_the_lease_without_relaying() -> anyhow::Result<()> 
     a.stop_relays().await;
     Ok(())
 }
+
+/// `[host]` sizes the relay lease and the module pools, over the test host's
+/// own short timing and small pools.
+#[tokio::test]
+async fn host_config_sizes_the_lease_and_the_pools() -> anyhow::Result<()> {
+    let tuned = "[host]\nrelay_lease_seconds = 45\nmodule_pool_size = 3\n";
+    let owner = spawn(host().config_toml(tuned)).await?;
+    let pinger = owner.module_ctx::<Pinger>("pinger");
+    assert_eq!(pinger.pool().options().get_max_connections(), 3);
+
+    let a = spawn_serving_on(host().config_toml(tuned), &owner.database_url(), TTL, RENEW).await?;
+    let db = sqlx::PgPool::connect(&owner.database_url()).await?;
+    let (secs,): (f64,) = sqlx::query_as(
+        "SELECT extract(epoch FROM expires_at - now())::float8 \
+         FROM omale.relay_lease WHERE module = 'pinger'",
+    )
+    .fetch_one(&db)
+    .await?;
+    a.stop_relays().await;
+    db.close().await;
+    assert!((40.0..=45.0).contains(&secs), "lease expires in {secs}s");
+    Ok(())
+}

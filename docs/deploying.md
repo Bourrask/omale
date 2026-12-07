@@ -84,8 +84,23 @@ objects merge key by key:
 
 A section that fails to deserialize fails the boot. Reserved keys in a module
 section: `schedules` (`[tasks.schedules] purge-stale = "@every 6h"` or
-`"off"`) and `declared`. `[host]` configures the host. Put settings in TOML
-(a ConfigMap mounted as `OMALE_CONFIG_DIR`) and secrets in env.
+`"off"`) and `declared`. Put settings in TOML (a ConfigMap mounted as
+`OMALE_CONFIG_DIR`) and secrets in env.
+
+`[host]` configures the host (env: `OMALE_CFG_HOST__<KEY>`); out-of-range
+values fail the boot:
+
+| Key | Default | Range | Meaning |
+| --- | --- | --- | --- |
+| `apply_declared` | `"off"` | `"off"`, `"boot"` | apply declared resources at boot (below) |
+| `declared_generation` | unset | integer | the config's generation (below) |
+| `relay_lease_seconds` | 30 | 3 to 3600 | a crashed relay leader is replaced within about this long; renewed every third of it |
+| `host_pool_size` | 10 | 1 to 1000 | the host's connections per instance |
+| `module_pool_size` | 5 | 1 to 1000 | each module's connections per instance |
+
+Connections per instance: `host_pool_size + module_pool_size × modules`
+(defaults, 6 modules: 40). Size Postgres `max_connections` for every
+instance plus ops.
 
 ## Ops
 
@@ -117,7 +132,8 @@ tags = ["shelf:tag/urgent"]         # reference: "module:kind/key"
 
 - They are validated at boot: an unknown kind, a refused spec or a dangling
   reference fails it, naming the file and path.
-- `op config plan` diffs files against the database; `apply` reconciles
+- `op config plan` diffs files against the database and provisions nothing (a
+  module without a schema yet plans every resource as a creation); `apply` reconciles
   through the module's own code, so its events are emitted; `export` prints
   UI-made resources as TOML to adopt them.
 - Applied resources are managed: the API refuses edits (409

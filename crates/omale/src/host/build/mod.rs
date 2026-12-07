@@ -56,6 +56,7 @@ struct EventPlane {
 impl Host<Gated> {
     pub async fn build(mut self) -> anyhow::Result<App> {
         let pre = self.preflight()?;
+        settings::tune(&mut self, &pre.declared.host_settings);
         let conn = connect::connect(&mut self, &pre.listen).await?;
         let checked = self.check_contracts(&pre.selection)?;
 

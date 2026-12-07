@@ -158,6 +158,21 @@ pub(super) fn config(
     )
 }
 
+/// A key set in `[host]` wins over the timing and sizing the test host builds
+/// in; unset keys keep them.
+pub(super) fn tune(host: &mut Host<Gated>, settings: &crate::config::HostSettings) {
+    if let Some(secs) = settings.relay_lease_seconds {
+        host.relay_lease =
+            crate::events::LeaseTiming::from_ttl(std::time::Duration::from_secs(secs));
+    }
+    if let Some(n) = settings.host_pool_size {
+        host.pool_sizing.host_max = n;
+    }
+    if let Some(n) = settings.module_pool_size {
+        host.pool_sizing.module_max = n;
+    }
+}
+
 fn config_dirs_from(raw: &std::ffi::OsStr) -> Vec<std::path::PathBuf> {
     std::env::split_paths(raw)
         .filter(|p| !p.as_os_str().is_empty())
@@ -184,5 +199,40 @@ mod tests {
             vec![PathBuf::from("/one")]
         );
         assert!(config_dirs_from("".as_ref()).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tuning_tests {
+    use std::time::Duration;
+
+    use super::tune;
+    use crate::config::HostSettings;
+
+    #[test]
+    fn host_settings_size_the_lease_and_the_pools() {
+        let mut host = crate::Host::new().entitlement(crate::Open);
+        tune(&mut host, &HostSettings::default());
+        assert_eq!(host.relay_lease.ttl, Duration::from_secs(30));
+        assert_eq!(
+            (host.pool_sizing.host_max, host.pool_sizing.module_max),
+            (10, 5)
+        );
+
+        let settings = HostSettings {
+            relay_lease_seconds: Some(12),
+            host_pool_size: Some(4),
+            module_pool_size: Some(3),
+            ..Default::default()
+        };
+        tune(&mut host, &settings);
+        assert_eq!(
+            (host.relay_lease.ttl, host.relay_lease.renew_every),
+            (Duration::from_secs(12), Duration::from_secs(4))
+        );
+        assert_eq!(
+            (host.pool_sizing.host_max, host.pool_sizing.module_max),
+            (4, 3)
+        );
     }
 }

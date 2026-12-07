@@ -12,10 +12,19 @@ pub(crate) struct LeaseTiming {
 }
 
 impl LeaseTiming {
-    pub(crate) const SERVE: Self = Self {
-        ttl: std::time::Duration::from_secs(30),
-        renew_every: std::time::Duration::from_secs(10),
-    };
+    pub(crate) const SERVE: Self = Self::from_ttl(std::time::Duration::from_secs(30));
+
+    /// Three renewals per lease: one slow round trip never lets a live
+    /// leader's lease lapse.
+    pub(crate) const fn from_ttl(ttl: std::time::Duration) -> Self {
+        Self {
+            ttl,
+            renew_every: match ttl.checked_div(3) {
+                Some(d) => d,
+                None => ttl,
+            },
+        }
+    }
 }
 
 /// Another instance took the lease over; the tick published nothing.
@@ -126,4 +135,24 @@ pub(crate) struct RelayLease {
     pub(crate) module: &'static str,
     pub(crate) schema: String,
     pub(crate) epoch: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LeaseTiming;
+    use std::time::Duration;
+
+    #[test]
+    fn renewal_runs_three_times_per_lease() {
+        let t = LeaseTiming::from_ttl(Duration::from_secs(12));
+        assert_eq!(
+            (t.ttl, t.renew_every),
+            (Duration::from_secs(12), Duration::from_secs(4))
+        );
+        let serve = LeaseTiming::SERVE;
+        assert_eq!(
+            (serve.ttl, serve.renew_every),
+            (Duration::from_secs(30), Duration::from_secs(10))
+        );
+    }
 }
