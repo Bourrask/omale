@@ -60,7 +60,12 @@ impl Host<Gated> {
         let conn = connect::connect(&mut self, &pre.listen).await?;
         let checked = self.check_contracts(&pre.selection)?;
 
-        let product = bind::ProductFacts::of(&self.modules, &checked.wiring, &pre.selection);
+        let product = bind::ProductFacts::of(
+            &self.modules,
+            &checked.wiring,
+            &pre.selection,
+            &checked.graph.producer_of,
+        );
         let grantless = Arc::new(self.grantless.clone());
         let modules = std::mem::take(&mut self.modules);
         let mut bound = self

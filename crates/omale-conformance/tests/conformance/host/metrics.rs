@@ -359,6 +359,15 @@ async fn schedules_wiring_and_modules_are_described() -> anyhow::Result<()> {
         ),
         Some(0.0)
     );
+    // A wired edge is labelled with the name on the wire, as dead letters,
+    // logs and traces spell it.
+    assert_eq!(
+        snap.value(
+            "omale_edge_wired",
+            &[("module", "pinger"), ("subject", "pinger.conformance.ping")]
+        ),
+        Some(1.0)
+    );
     for module in ["gauged", "pinger"] {
         assert_eq!(
             snap.value("omale_module_info", &[("module", module)]),

@@ -200,10 +200,7 @@ async fn replica_bootstrap(pool: &PgPool, edges: &[ReadEdge]) -> anyhow::Result<
     );
     for edge in edges.iter().filter(|e| e.replica) {
         let (module, subject) = (edge.module, &edge.subject);
-        // Marks hold the absolute subject; edges the declared one.
-        let mark = marks
-            .iter()
-            .find(|(m, s, _)| m == module && (s == subject || s.ends_with(&format!(".{subject}"))));
+        let mark = marks.iter().find(|(m, s, _)| m == module && s == subject);
         let labels = [("module", module), ("subject", subject.as_str())];
         boot.push(&labels, flag(mark.is_some()));
         fed.push(

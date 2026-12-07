@@ -102,7 +102,8 @@ pub(crate) struct ScheduleTopology {
 
 pub(crate) struct ReadEdge {
     pub(crate) module: &'static str,
-    /// The subject as declared (relative).
+    /// The subject as published (`<producer>.<name>`), the same as in dead
+    /// letters, logs and traces.
     pub(crate) subject: String,
     /// A `replicates:` edge rather than a plain consumer.
     pub(crate) replica: bool,

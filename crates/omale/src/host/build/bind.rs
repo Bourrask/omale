@@ -38,7 +38,12 @@ pub(super) struct ProductFacts {
 }
 
 impl ProductFacts {
-    pub(super) fn of(modules: &[PendingModule], wiring: &Wiring, selection: &Selection) -> Self {
+    pub(super) fn of(
+        modules: &[PendingModule],
+        wiring: &Wiring,
+        selection: &Selection,
+        producer_of: &HashMap<&'static str, &'static str>,
+    ) -> Self {
         let declared_snapshot_of = modules
             .iter()
             .flat_map(|m| {
@@ -57,7 +62,7 @@ impl ProductFacts {
                     .filter(move |c| seen.insert(c.name))
                     .map(|c| ReadEdge {
                         module: m.name,
-                        subject: c.name.to_string(),
+                        subject: absolute_subject(producer_of, c.name),
                         replica: c.replica,
                         wired: wiring.is_wired(c.name),
                     })
@@ -68,6 +73,16 @@ impl ProductFacts {
             declared_snapshot_of,
             metric_edges,
         }
+    }
+}
+
+/// Domain subjects are namespaced by their unique producer; `omale.*` stay
+/// global. With no producer known the name stays as declared, matching what
+/// the bus subscribes to.
+fn absolute_subject(producer_of: &HashMap<&'static str, &'static str>, subject: &str) -> String {
+    match producer_of.get(subject) {
+        Some(producer) => crate::events::published_name(producer, subject),
+        None => subject.to_string(),
     }
 }
 
@@ -366,12 +381,7 @@ impl Binder<'_> {
             deliver,
             replica,
         } = delivery;
-        // Domain subjects are namespaced by their unique producer; `omale.*`
-        // stay global.
-        let absolute = match self.producer_of.get(subject.as_str()) {
-            Some(producer) => crate::events::published_name(producer, &subject),
-            None => subject.clone(),
-        };
+        let absolute = absolute_subject(self.producer_of, &subject);
         // Checked here, the one place that knows the trust declarations: a
         // module's fold never sees a forged record on any transport. Wrapped
         // before the replica-edge capture, which covers snapshot bootstrap too.
