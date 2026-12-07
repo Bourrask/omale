@@ -17,12 +17,11 @@ use crate::tenancy::{AuthChain, Listener};
 /// only place it exists.
 pub(super) fn routers(
     bound: &mut Bound,
-    mut auth_chain: AuthChain,
+    auth_chain: AuthChain,
     ctx: &AppCtx,
     shared: BTreeMap<String, String>,
     seatless: &Arc<BTreeSet<String>>,
 ) -> (axum::Router, Assembled) {
-    auth_chain.ctx = Some(ctx.clone());
     let chain: Arc<AuthChain> = Arc::new(auth_chain);
     let router = assemble_router(
         std::mem::take(&mut bound.routers),

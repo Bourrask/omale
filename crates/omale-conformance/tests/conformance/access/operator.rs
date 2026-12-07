@@ -5,8 +5,8 @@
 
 use crate::support::free_addr;
 use omale::{
-    get, ApiRouter, AppCtx, DevAuthenticator, Host, MembershipChanged, Module, ModuleCtx,
-    Oauth2ProxyAuthenticator, Open, OrgId, Role, Subject, SubjectId,
+    get, ApiRouter, AppCtx, DevAuthenticator, Host, Module, ModuleCtx, Oauth2ProxyAuthenticator,
+    Open, Subject,
 };
 
 /// App + operator routes that echo the resolved subject and its operator flag.
@@ -446,71 +446,5 @@ async fn operator_by_listener_promotes_on_the_operator_listener_only() -> anyhow
     assert_eq!(body, "alice:true");
     let (status, _) = app.operator_req("GET", "/whoami/me", None, None).await?;
     assert_eq!(status, 401);
-    Ok(())
-}
-
-/// `role: None` revokes.
-fn membership(subject: &str, org: &str, role: Option<&str>) -> MembershipChanged {
-    MembershipChanged {
-        subject: SubjectId(subject.into()),
-        org: OrgId(org.into()),
-        role: role.map(|r| Role(r.into())),
-    }
-}
-
-/// `operator_org`: membership of the designated org in the declared
-/// directory makes an operator. Other orgs, other sources and revoked
-/// memberships do not.
-#[tokio::test]
-async fn members_of_the_operator_org_are_operators() -> anyhow::Result<()> {
-    let app = omale::testing::spawn(
-        Host::new()
-            .module(Whoami)
-            .directory("dir")
-            .authenticator(plain_dev())
-            .operator_org("staff")
-            .entitlement(Open),
-    )
-    .await?;
-    let me = |who: &'static str| {
-        let app = &app;
-        async move { app.req("GET", "/whoami/me", Some(who), None).await }
-    };
-
-    app.deliver("dir", &membership("alice", "staff", Some("member")))
-        .await?;
-    assert_eq!(me("alice").await?.1, "alice:true");
-
-    // Another org — a tenant's own group — confers nothing.
-    app.deliver("dir", &membership("bob", "acme", Some("owner")))
-        .await?;
-    assert_eq!(me("bob").await?.1, "bob:false");
-
-    // A membership from anything but the declared directory is never folded.
-    app.deliver("rogue", &membership("mallory", "staff", Some("member")))
-        .await?;
-    assert_eq!(me("mallory").await?.1, "mallory:false");
-
-    app.deliver("dir", &membership("alice", "staff", None))
-        .await?;
-    assert_eq!(me("alice").await?.1, "alice:false");
-    Ok(())
-}
-
-/// An operator org with no declared directory would silently mark nobody —
-/// the boot refuses instead.
-#[tokio::test]
-async fn operator_org_without_a_directory_fails_boot() -> anyhow::Result<()> {
-    let err = omale::testing::spawn(
-        Host::new()
-            .module(Whoami)
-            .authenticator(plain_dev())
-            .operator_org("staff")
-            .entitlement(Open),
-    )
-    .await
-    .err()
-    .expect("must fail boot");
-    assert!(err.to_string().contains("directory"), "{err}");
     Ok(())
 }

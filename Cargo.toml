@@ -3,7 +3,6 @@ resolver = "2"
 members = [
     "crates/omale",
     "crates/omale-es",
-    "crates/omale-quota",
     "crates/omale-debug",
     "crates/omale-embedded-pg",
     "crates/omale-shell",

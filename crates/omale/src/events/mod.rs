@@ -19,7 +19,7 @@ pub use bus::Publisher;
 pub(crate) use bus::{BoundConsumer, Bus, BusPublisher};
 pub use contract::{ConsumerDecl, Contract, SnapshotDecl};
 pub(crate) use contract::{DeliverFn, DeliverFuture, Delivery, SnapshotFn};
-pub use enqueue::{enqueue, enqueue_with};
+pub use enqueue::enqueue;
 pub(crate) use event::{decode_event, resolve_subject, row_actor};
 pub use event::{
     Ack, Consumes, Envelope, Event, Necessity, Produces, Replicates, Snapshots, Trust,

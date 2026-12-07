@@ -10,15 +10,6 @@ pub async fn enqueue<E: Event, M: Produces<E>>(
     tx: &mut ModuleTx<'_, M>,
     ev: &E,
 ) -> anyhow::Result<Uuid> {
-    enqueue_with(tx, ev, None).await
-}
-
-/// `enqueue` with a correlation id, for request-reply over events.
-pub async fn enqueue_with<E: Event, M: Produces<E>>(
-    tx: &mut ModuleTx<'_, M>,
-    ev: &E,
-    correlation_id: Option<Uuid>,
-) -> anyhow::Result<Uuid> {
     use tracing::Instrument;
 
     let payload = serde_json::to_value(ev)?;
@@ -43,7 +34,7 @@ pub async fn enqueue_with<E: Event, M: Produces<E>>(
     )
     .bind(E::SUBJECT)
     .bind(E::SCHEMA_VERSION as i16)
-    .bind(correlation_id)
+    .bind(None::<Uuid>)
     .bind(payload)
     .bind(org)
     .bind(tx.actor.as_ref().map(|a| a.id.0.clone()))

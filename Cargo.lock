@@ -1819,21 +1819,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "omale-quota"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "omale",
- "serde",
- "serde_json",
- "sqlx 0.8.6",
- "time",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "omale-shell"
 version = "0.1.0"
 dependencies = [

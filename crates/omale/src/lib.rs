@@ -14,9 +14,8 @@
 //!    [`Requirements`];
 //! 5. [`frontend`] — module UIs and the per-subject manifest;
 //! 6. then by need: [`declared`], [`schedule`], [`metrics`], [`telemetry`],
-//!    [`billing`], [`import`], [`testing`].
+//!    `testing` (feature `testing`).
 
-pub mod billing;
 mod config;
 pub mod declared;
 pub mod entitlement;
@@ -24,7 +23,6 @@ pub mod error;
 pub mod events;
 pub mod frontend;
 pub mod host;
-pub mod import;
 mod macros;
 pub mod metrics;
 pub mod module;
@@ -51,8 +49,8 @@ pub use events::nats;
 #[cfg(feature = "nats")]
 pub use events::nats::NatsTransport;
 pub use events::{
-    enqueue, enqueue_with, Ack, Consumes, Contract, Envelope, Event, Necessity, Produces,
-    Publisher, RelaySource, Replicates, Snapshots, Trust,
+    enqueue, Ack, Consumes, Contract, Envelope, Event, Necessity, Produces, Publisher, RelaySource,
+    Replicates, Snapshots, Trust,
 };
 
 // omale defines a record only when the host itself folds it (grants behind the
@@ -77,7 +75,6 @@ pub use frontend::{
     MeDoc, MeOrg, Nav, NavBadge, NavEntry, SurfaceKind, UiState, UiSurface, Widget,
 };
 
-pub use billing::{Commerce, Entry, Ledger, Meter, PgLedger, PgMeter, TenantId, Window};
 pub use error::ApiError;
 
 // Modules use this re-export, never `aide` directly: the host derives one

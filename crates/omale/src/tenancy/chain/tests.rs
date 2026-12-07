@@ -211,22 +211,3 @@ async fn the_policy_never_demotes() {
     assert_eq!(is_operator(&dev, &p).await, Some(true));
     assert!(chain.operators.ids.is_empty() && !chain.operators.by_listener);
 }
-
-#[test]
-fn operator_org_from_env_and_its_conflicts() {
-    // Mode-independent: valid under dev, not a "proxy knob".
-    let chain = resolve(vec![], &[("OMALE_AUTH_OPERATOR_ORG", " staff ")], false).unwrap();
-    assert_eq!(chain.operators.org.as_deref(), Some("staff"));
-
-    let built = OperatorPolicy {
-        org: Some("staff".into()),
-        ..Default::default()
-    };
-    let env = |k: &str| (k == "OMALE_AUTH_OPERATOR_ORG").then(|| "ops".to_string());
-    let err = resolve_chain(vec![], built.clone(), env, false)
-        .err()
-        .expect("must fail boot");
-    assert!(err.to_string().contains("contradicts"), "{err}");
-    let same = |k: &str| (k == "OMALE_AUTH_OPERATOR_ORG").then(|| "staff".to_string());
-    assert!(resolve_chain(vec![], built, same, false).is_ok());
-}

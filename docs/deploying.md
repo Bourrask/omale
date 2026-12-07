@@ -22,7 +22,6 @@ environment and config files. This page is the reference for both.
 | `OMALE_AUTH_PROXY_SECRET`, `OMALE_AUTH_PROXY_SECRET_HEADER` | proxy: shared secret, header default `X-Omale-Proxy-Secret` |
 | `OMALE_AUTH_OPERATORS` | operator subject ids, comma-separated |
 | `OMALE_AUTH_OPERATOR_BY_LISTENER` | `true`: everyone authenticated on the operator listener is an operator |
-| `OMALE_AUTH_OPERATOR_ORG` | members of this org (per the directory) are operators |
 | `OMALE_MODULES` | this instance's module slice, comma-separated (`--modules=` wins) |
 | `OMALE_METRICS_TOKEN` | bearer token required on `/metrics` |
 | `OMALE_CREDENTIAL_KEY` | derive module role passwords instead of storing them |

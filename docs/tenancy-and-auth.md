@@ -119,13 +119,9 @@ Wrap a router in `org_scoped(router)`. Its routes move under `/orgs/{org_id}`
 and only current members reach them. The handler takes `OrgScope` (`org()`,
 `subject()`, `role()`).
 
-Operators are deployment staff, marked by the authenticator (the proxy's
-operator group, `X-Debug-Operator` under `dev`) or by host policy, which can
-only add the mark: `.operators(["alice"])`, `.operator_by_listener()`
-(everyone authenticated on the operator listener) or
-`.operator_org("staff")` (members of that org, per the directory). Each has
-an environment form ([Deploying](deploying.md#environment)). Operators pass
-every entitlement gate, so modules carry no bypass code.
+List your org tables in `Module::org_tables`. Each needs an `org_id` column. The
+host turns on Postgres row-level security for them. Postgres then filters every
+query by the org the transaction is bound to:
 
 | Transaction           | Sees in org tables                      |
 | --------------------- | --------------------------------------- |

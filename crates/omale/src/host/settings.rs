@@ -88,15 +88,6 @@ impl<S> Host<S> {
         self
     }
 
-    /// Non-revoked members of this org in the declared directory are
-    /// operators; every other org confers nothing. Needs `.directory(...)`
-    /// (boot error otherwise), and the directory must not let tenants choose
-    /// this org's id. Revocation lands when its event does.
-    pub fn operator_org(mut self, org: impl Into<String>) -> Self {
-        self.operator_policy.org = Some(org.into());
-        self
-    }
-
     /// Membership roles that hold no seat (e.g. someone who pays, not someone
     /// who uses): the org's grants never give them feature access, at any
     /// gate. Their own grants still count, and membership itself is

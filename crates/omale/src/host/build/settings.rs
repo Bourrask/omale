@@ -49,22 +49,12 @@ pub(super) fn listen(host: &Host<Gated>) -> anyhow::Result<Listen> {
 }
 
 pub(super) fn auth_chain(host: &mut Host<Gated>) -> anyhow::Result<AuthChain> {
-    let chain = crate::tenancy::resolve_chain(
+    crate::tenancy::resolve_chain(
         std::mem::take(&mut host.authenticators),
         std::mem::take(&mut host.operator_policy),
         |k| std::env::var(k).ok(),
         !cfg!(debug_assertions),
-    )?;
-    // The operator org is read from the membership fold, which only the
-    // declared directory feeds: without one it would silently mark nobody.
-    if let Some(org) = &chain.operators.org {
-        anyhow::ensure!(
-            host.directory.is_some(),
-            "operator org '{org}' needs a declared directory (.directory(...)): its \
-             members come from the directory's MembershipChanged records"
-        );
-    }
-    Ok(chain)
+    )
 }
 
 pub(crate) struct Selection(Option<HashSet<String>>);

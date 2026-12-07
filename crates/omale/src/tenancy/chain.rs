@@ -13,7 +13,6 @@ use super::{
     with_actor, Actor, AuthError, Authenticator, DevAuthenticator, Listener,
     Oauth2ProxyAuthenticator, Subject,
 };
-use crate::host::AppCtx;
 
 /// A binary that fixes its own chain rejects all of these: nobody believes
 /// they switched auth when they didn't.
@@ -27,15 +26,10 @@ const AUTH_ENV: &[&str] = &[
     "OMALE_AUTH_GROUPS_HEADER",
     "OMALE_AUTH_OPERATORS",
     "OMALE_AUTH_OPERATOR_BY_LISTENER",
-    "OMALE_AUTH_OPERATOR_ORG",
 ];
 
 /// Independent of the auth mode (`dev` or `proxy`).
-const OPERATOR_ENV: &[&str] = &[
-    "OMALE_AUTH_OPERATORS",
-    "OMALE_AUTH_OPERATOR_BY_LISTENER",
-    "OMALE_AUTH_OPERATOR_ORG",
-];
+const OPERATOR_ENV: &[&str] = &["OMALE_AUTH_OPERATORS", "OMALE_AUTH_OPERATOR_BY_LISTENER"];
 
 const DEFAULT_SECRET_HEADER: &str = "x-omale-proxy-secret";
 
@@ -169,12 +163,9 @@ pub(crate) struct OperatorPolicy {
     pub(crate) ids: std::collections::HashSet<String>,
     /// The listener's reachability becomes the operator check.
     pub(crate) by_listener: bool,
-    /// Non-revoked members of this one org, per the declared directory.
-    pub(crate) org: Option<String>,
 }
 
 impl OperatorPolicy {
-    /// The sources needing no database lookup.
     fn apply(&self, s: &mut Subject, listener: Option<Listener>) {
         if self.ids.contains(&s.id.0) || (self.by_listener && listener == Some(Listener::Operator))
         {
@@ -186,31 +177,6 @@ impl OperatorPolicy {
 pub(crate) struct AuthChain {
     pub(crate) authenticators: Vec<Box<dyn Authenticator>>,
     pub(crate) operators: OperatorPolicy,
-    /// For the operator-org lookup; set by `Host::build` once the context
-    /// exists.
-    pub(crate) ctx: Option<AppCtx>,
-}
-
-impl AuthChain {
-    /// The org lookup runs only when nothing cheaper already marked the
-    /// subject, and fails closed: a lookup error leaves it a non-operator.
-    async fn mark_operator(&self, s: &mut Subject, listener: Option<Listener>) {
-        self.operators.apply(s, listener);
-        if s.operator {
-            return;
-        }
-        let (Some(org), Some(ctx)) = (&self.operators.org, &self.ctx) else {
-            return;
-        };
-        match ctx.membership_of(org, &s.id.0).await {
-            Ok(Some((_, revoked))) => s.operator = !revoked,
-            Ok(None) => {}
-            Err(err) => tracing::error!(
-                error = %err,
-                "operator-org membership lookup failed; not marking operator (failing closed)"
-            ),
-        }
-    }
 }
 
 /// The builder's operator policy is extended from the environment only when
@@ -230,7 +196,6 @@ pub(crate) fn resolve_chain(
     Ok(AuthChain {
         authenticators,
         operators,
-        ctx: None,
     })
 }
 
@@ -253,14 +218,6 @@ fn operators_from_env(
             anyhow::bail!("OMALE_AUTH_OPERATOR_BY_LISTENER='{other}' — expected true or false")
         }
     }
-    if let Some(org) = env("OMALE_AUTH_OPERATOR_ORG") {
-        if let Some(built) = operators.org.as_deref().filter(|b| *b != org) {
-            anyhow::bail!(
-                "OMALE_AUTH_OPERATOR_ORG='{org}' contradicts the binary's .operator_org('{built}')"
-            );
-        }
-        operators.org = Some(org);
-    }
     Ok(())
 }
 
@@ -269,9 +226,6 @@ fn operators_from_env(
 fn log_operator_policy(operators: &OperatorPolicy) {
     if !operators.ids.is_empty() {
         tracing::info!(count = operators.ids.len(), "auth: allowlisted operators");
-    }
-    if let Some(org) = &operators.org {
-        tracing::info!(org = %org, "auth: members of the operator org are operators");
     }
     if operators.by_listener {
         tracing::warn!(
@@ -295,8 +249,8 @@ pub(crate) async fn auth_mw(
     };
     if let Some(s) = subject.as_mut() {
         chain
-            .mark_operator(s, parts.extensions.get::<Listener>().copied())
-            .await;
+            .operators
+            .apply(s, parts.extensions.get::<Listener>().copied());
     }
     let mut req = Request::from_parts(parts, body);
     let actor = subject.as_ref().map(Actor::from);
