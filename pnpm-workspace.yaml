@@ -5,6 +5,7 @@ packages:
   - crates/omale-shell/kit
   - crates/omale-shell/ui
   - crates/omale-debug/ui
+  - examples/basic/ui
 
 # Source kits (`link:` dependencies) are bundled from the consumer's side, so
 # their imports must resolve by walking up from the consumer, which pnpm's

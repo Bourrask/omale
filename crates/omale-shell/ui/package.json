@@ -5,7 +5,8 @@
   "description": "The omale frontend shell: fetches /manifest.json, renders the nav, lazy-loads module ESM remotes against a shared React served through an import map. The crate's build.rs runs `pnpm run build` into cargo's OUT_DIR (omale-ui-build) and embeds the result; no build output in git. react/react-dom are pinned exactly: they must equal omale_shell::REACT_VERSION.",
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --no-warnings --test 'test/*.test.ts'"
   },
   "dependencies": {
     "@omale/shell-kit": "link:../kit",

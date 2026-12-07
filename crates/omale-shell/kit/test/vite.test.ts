@@ -16,4 +16,9 @@ describe("shellIndexHtml", () => {
     assert.match(html, /<link rel="stylesheet" href="\/_web\/assets\/main-abc\.css" \/>/);
     assert.match(html, /<div id="root"><\/div>/);
   });
+  it("links an icon under the base only when one is named", () => {
+    assert.doesNotMatch(html, /rel="icon"/);
+    const withIcon = shellIndexHtml({ base: "/_web/", entry: "assets/main-abc.js", css: [], icon: "favicon.svg" });
+    assert.match(withIcon, /<link rel="icon" href="\/_web\/favicon\.svg" \/>/);
+  });
 });

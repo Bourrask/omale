@@ -11,6 +11,9 @@ export interface OmaleShellOptions {
   base: string;
   /** Default "src/main.tsx". */
   entry?: string;
+  /** A file of the Vite public dir linked as the page icon, e.g.
+   *  "favicon.svg"; served under `base` like every asset. */
+  icon?: string;
 }
 
 /** Entry names can't hold `/`: a stem spells the specifier with `-`. */
@@ -94,7 +97,7 @@ export function omaleShell(options: OmaleShellOptions): Plugin {
       this.emitFile({
         type: "asset",
         fileName: "index.html",
-        source: shellIndexHtml({ base, entry: main.fileName, css }),
+        source: shellIndexHtml({ base, entry: main.fileName, css, icon: options.icon }),
       });
     },
   };
@@ -103,8 +106,9 @@ export function omaleShell(options: OmaleShellOptions): Plugin {
 /** Opted out of browser machine translation: a translator swaps React-owned
  *  text nodes for its own wrappers, after which React can no longer replace
  *  them. No static `lang`: `applyDocumentLang` sets it from the shell locale. */
-export function shellIndexHtml(opts: { base: string; entry: string; css: string[] }): string {
-  const links = opts.css.map((f) => `    <link rel="stylesheet" href="${opts.base}${f}" />\n`).join("");
+export function shellIndexHtml(opts: { base: string; entry: string; css: string[]; icon?: string }): string {
+  const icon = opts.icon ? `    <link rel="icon" href="${opts.base}${opts.icon}" />\n` : "";
+  const links = icon + opts.css.map((f) => `    <link rel="stylesheet" href="${opts.base}${f}" />\n`).join("");
   return `<!doctype html>
 <html translate="no">
   <head>

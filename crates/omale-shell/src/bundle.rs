@@ -136,6 +136,7 @@ impl Bundle {
             Some(v) => router.api_route("/", get(serve_variant(v))),
             None => router.api_route("/", get(serve_html(page("/")))),
         };
+        router = with_favicon(router, self.dir);
         router
             // Plain routes: the history fallback and assets don't belong in
             // the OpenAPI document.
@@ -194,6 +195,28 @@ impl Bundle {
         html.push_str(&raw[at..]);
         html.into()
     }
+}
+
+/// Browsers ask for `/favicon.ico` on pages the SPA does not render (the API
+/// docs, a JSON route opened in a tab): a bundle shipping `favicon.svg`
+/// answers it there too; every current browser takes an SVG icon.
+fn with_favicon(router: ApiRouter<AppCtx>, dir: &'static Dir<'static>) -> ApiRouter<AppCtx> {
+    let Some(file) = dir.get_file("favicon.svg") else {
+        return router;
+    };
+    let svg = file.contents();
+    router.route(
+        "/favicon.ico",
+        axum::routing::get(move || async move {
+            (
+                [
+                    (axum::http::header::CONTENT_TYPE, "image/svg+xml"),
+                    (axum::http::header::CACHE_CONTROL, "public, max-age=86400"),
+                ],
+                svg,
+            )
+        }),
+    )
 }
 
 /// A `/` can't live in an entry name; vendor entries spell subpath

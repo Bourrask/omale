@@ -1,24 +1,30 @@
 //! The smallest product exercising the framework end to end: a migration, an
 //! org-scoped HTTP surface behind row-level security, an event one module
 //! produces through the outbox and another consumes transactionally, a
-//! directory saying who belongs to which org, and a gated module. Read it top
-//! to bottom as a tour.
+//! directory saying who belongs to which org, a gated module with the authority
+//! that grants it, and, with cargo feature `ui`, a module UI in the default
+//! shell (`src/ui.rs`, `ui/`). Read it top to bottom as a tour.
 
 use axum::extract::Extension;
 use axum::Json;
 use omale::{
-    contract, enqueue, get, org_scoped, post, Access, Ack, ApiError, ApiRouter, AppCtx, Consumes,
-    Event, Host, MembershipChanged, Module, ModuleCtx, ModuleTx, Operator, OrgId, OrgScope,
-    Produces, Requirements, Role, SubjectId,
+    contract, enqueue, get, org_scoped, post, requires, Access, Ack, ApiError, ApiRouter, AppCtx,
+    Consumes, Event, Host, MembershipChanged, Module, ModuleCtx, ModuleTx, Operator, OrgId,
+    OrgScope, Produces, Requirements, Role, SubjectId,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod licences;
+mod ui;
+
+pub use licences::Licences;
+
 /// Every module of the product, and which one is the directory. The binary
 /// adds the gate posture; the tests add an authenticator first.
 pub fn host() -> Host {
-    Host::new()
+    let host = Host::new()
         .module(Tasks)
         .module(Stats)
         .module(Members)
@@ -26,6 +32,19 @@ pub fn host() -> Host {
         // Org membership is believed only from the declared directory: a
         // module cannot make anyone a member by publishing the record.
         .directory("members")
+        .module(Licences)
+        // Only an authority's `Grant` records unlock features.
+        .authorities(["licences"]);
+    ui::with_shell(host)
+}
+
+/// The add-on feature: the `reports` module and the tasks report page need it.
+pub const REPORTS_FEATURE: &str = "reports.premium";
+
+/// `Access::None` when no provider has an opinion: a gated add-on is never
+/// free by accident under an open gate.
+pub fn reports_requirement() -> Requirements {
+    Requirements::feature(REPORTS_FEATURE).when_unclaimed(Access::None)
 }
 
 // Events are the only way modules talk to each other; `JsonSchema` makes the
@@ -73,12 +92,35 @@ impl Module for Tasks {
     }
 
     fn routes(&self, mc: &ModuleCtx<Self>) -> Option<ApiRouter<AppCtx>> {
-        let mc = mc.clone();
+        // `route_layer` covers only the routes added before it: the gate
+        // stays on the report and the list stays free.
+        let report = ApiRouter::new()
+            .api_route("/tasks/report", get(task_report))
+            .route_layer(requires(reports_requirement()));
         Some(org_scoped(
             ApiRouter::new()
                 .api_route("/tasks", post(create_task).get(list_tasks))
-                .layer(Extension(mc)),
+                .merge(report)
+                .layer(Extension(mc.clone())),
         ))
+    }
+
+    // Served only on the operator listener, at `/tasks/by-org`.
+    fn operator_routes(&self, mc: &ModuleCtx<Self>) -> Option<ApiRouter<AppCtx>> {
+        Some(
+            ApiRouter::new()
+                .api_route("/tasks/by-org", get(tasks_by_org))
+                .layer(Extension(mc.clone())),
+        )
+    }
+
+    // The UI remote (`ui/`) and how the shell shows its pages.
+    fn frontend(&self) -> Option<omale::Frontend> {
+        ui::frontend()
+    }
+
+    fn nav(&self) -> Vec<omale::Nav> {
+        ui::nav()
     }
 
     contract! {
@@ -145,6 +187,45 @@ async fn list_tasks(
     Ok(Json(
         rows.into_iter()
             .map(|(id, title)| TaskRow { id, title })
+            .collect(),
+    ))
+}
+
+#[derive(Serialize, JsonSchema)]
+struct TaskReport {
+    total: i64,
+}
+
+// Behind the `reports.premium` gate (see `routes`).
+async fn task_report(
+    scope: OrgScope,
+    Extension(mc): Extension<ModuleCtx<Tasks>>,
+) -> Result<Json<TaskReport>, ApiError> {
+    let mut tx = scope.tx(&mc).await?;
+    let (total,): (i64,) = sqlx::query_as("SELECT count(*) FROM tasks")
+        .fetch_one(tx.conn())
+        .await?;
+    Ok(Json(TaskReport { total }))
+}
+
+#[derive(Serialize, JsonSchema)]
+struct OrgTasks {
+    org_id: String,
+    tasks: i64,
+}
+
+async fn tasks_by_org(
+    _op: Operator,
+    Extension(mc): Extension<ModuleCtx<Tasks>>,
+) -> Result<Json<Vec<OrgTasks>>, ApiError> {
+    let mut tx = mc.tx_cross_org().await?;
+    let rows: Vec<(String, i64)> =
+        sqlx::query_as("SELECT org_id, count(*) FROM tasks GROUP BY org_id ORDER BY org_id")
+            .fetch_all(tx.conn())
+            .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(org_id, tasks)| OrgTasks { org_id, tasks })
             .collect(),
     ))
 }
@@ -320,9 +401,7 @@ impl Module for Reports {
     }
 
     fn requires(&self) -> Requirements {
-        // `Access::None` when no provider has an opinion, so a gated add-on is
-        // never free by accident under an open gate.
-        Requirements::feature("reports.premium").when_unclaimed(Access::None)
+        reports_requirement()
     }
 
     fn routes(&self, _mc: &ModuleCtx<Self>) -> Option<ApiRouter<AppCtx>> {

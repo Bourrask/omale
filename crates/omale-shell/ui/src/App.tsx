@@ -18,6 +18,7 @@ import {
 } from "@omale/shell-kit";
 import { usePath } from "./router";
 import { useTheme } from "./theme";
+import { NavIcon } from "./NavIcon";
 
 type Loaded = { status: "loading" } | { status: "ok"; manifest: Manifest } | { status: "error"; error: string };
 type Navigate = (to: string, replace?: boolean) => void;
@@ -169,8 +170,9 @@ function TopNav({ items, parentPath, label, navigate }: NavProps) {
         .map((item) =>
           item.locked ? (
             <span key={item.path} className="nav-item locked" aria-disabled="true" title="Locked">
-              <LockIcon />
+              <NavIcon name={item.icon} />
               {label(item)}
+              <LockIcon />
             </span>
           ) : (
             <a
@@ -180,6 +182,7 @@ function TopNav({ items, parentPath, label, navigate }: NavProps) {
               aria-current={item.path === parentPath ? "page" : undefined}
               onClick={navClick(navigate, item.path)}
             >
+              <NavIcon name={item.icon} />
               {label(item)}
             </a>
           ),
@@ -201,8 +204,9 @@ function SubNav({ items, parentPath, matched, label, navigate }: NavProps & { ma
           aria-current={item === matched ? "page" : undefined}
           onClick={navClick(navigate, item.path)}
         >
-          {item.locked && <LockIcon />}
+          {item.icon && <NavIcon name={item.icon} />}
           {label(item)}
+          {item.locked && <LockIcon />}
         </a>
       ))}
     </nav>

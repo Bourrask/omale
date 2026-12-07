@@ -1,8 +1,25 @@
 # Frontends
 
-A module can ship its own UI: a small React ES module (a "remote") embedded
-in the binary. A shell composes every module's remote into one single-page
-app from a per-subject manifest, so no product keeps a list of pages by hand.
+This page shows how a module ships its own UI. You need it when a module has
+pages or widgets for users or operators.
+
+Each module's UI is a small React ES module, a "remote", embedded in the binary.
+A shell builds one single-page app from all remotes. A manifest tells it what
+the current [subject](concepts.md#subject) (the caller) may see; no product
+keeps a list of pages by hand.
+
+```
+browser -> shell SPA (/ui/*)
+             | GET /manifest.json   modules, nav, enabled/locked
+             | import /tasks/_ui/...  one remote per module
+             v
+           remote page -> its own module's API only
+```
+
+The reference is [`examples/basic`](../examples/basic) with cargo feature `ui`
+(`just run-example-ui`). Its `tasks` module declares the UI in `src/ui.rs`,
+builds it in `build.rs`, and keeps the remote in `ui/` with one entry per
+surface, `src/user.tsx` and `src/operator.tsx`.
 
 ## 1. Declare the UI
 
@@ -71,47 +88,72 @@ function TasksPage({ shell }: RemoteProps) {
 }
 ```
 
-A route key owns its path and everything below; `:name` segments land in
-`shell.params`, the deepest and most literal key wins. Each page renders in
-an error boundary. `shell` (also `useShell()`) carries `me`, `org`/`setOrg`,
-`locale`, `theme`, `listener`, `navigate`, `fetch`/`json` (the module's own
-API, a non-2xx throws `ShellHttpError`), the `events` bus and `wired(subject)`
-([optional wiring](events.md#optional-wiring)). Emit `entitlement-changed`
-after a checkout or trial so the shell refetches the manifest.
+A route key owns its path and everything below it. `shell` (also `useShell()`)
+gives the page the current user and org, locale, theme, navigation, and
+`fetch`/`json` for its own module's API.
 
-## Navigation and widgets
+## 4. Compose the shell
 
-`Module::nav` enriches a `NavEntry` with an icon (lucide names), translated
-labels, a default section, a badge (a cheap module `GET` answering
-`omale::NavBadge`, polled) and child pages: `Nav::user("/ui/tasks")
-.icon("list-checks").label("fr", "Tâches").child(Nav::page(...))`. A `Nav`
-whose path is not a declared `NavEntry` fails the boot. `Nav::requires`
-locks an entry, display only: put the same requirement on the routes
-([Gating](gating.md#nav-widgets-schedules-and-wiring)).
+Add `.module(omale_shell::Shell)` to the host and build `omale-shell` with
+`features = ["ui"]` (Node 22 and pnpm at build time). The shell serves the SPA
+at `/` and `/ui/*` on both listeners. It draws the nav, an org switcher and a
+theme toggle, and loads the active page's remote.
 
-A widget is a component a remote exports for other pages to embed, declared
-host-side with `Widget::user("open-count")` and embedded anywhere with
-`<RemoteWidget module="tasks" name="open-count" />`. It still talks only to
-its own module. `whenLocked` and `absent` choose what renders when it is
-locked or its module is not composed.
+## What can go wrong
 
-`GET /manifest.json` (`?org=<id>` for one org's gates) lists per module its
-mount, entry, nav entries and widgets as `enabled` or `locked`, and which
-optional events are `wired`. Locked entries show disabled and their remote is
-not loaded; unwired ones are left out.
+| Symptom                                       | Cause and fix                                                                                                         |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Boot fails: two modules disagree on React     | Every remote must use `omale_shell::SHARED`. Align the versions.                                                      |
+| Boot fails: a surface's entry is not embedded | The UI was not built. Enable the `ui` feature, or return `None` from `frontend`.                                      |
+| Boot fails with the shell composed            | `omale-shell` was built without `features = ["ui"]`.                                                                  |
+| A remote loads a second React                 | It bundled React. `omaleRemote` keeps it a bare import; don't override that.                                          |
+| A locked page still returns data              | `Nav::requires` is display only. Gate the routes too ([Gating](gating-in-depth.md#nav-widgets-schedules-and-wiring)). |
+| A new grant does not show                     | The shell refetches the manifest on `entitlement-changed`, on window focus, or on reload.                             |
 
-## The shell
+## Details
 
-Add `.module(omale_shell::Shell)` to the host, with the SPA built in:
-`omale-shell = { ..., features = ["ui"] }` (needs Node 22 and pnpm at build
-time). Without the feature the host refuses to boot with the shell composed;
-`Bundle`, `ShellConfig` and the shared React constants stay available, for a
-product shell of its own. Likewise `omale-debug` serves its console page only
-with `features = ["ui"]`; its JSON API under `/_debug/api/` needs no Node.
+**Serving.** Remote files live under `/<module-id>/_ui/` even for a
+`mount_at_root` module. `entry` is the source path, which the host resolves
+through Vite's manifest. Client paths live under `/ui/`; a reload never lands
+on an API mount.
 
-The shell serves the SPA at `/` and `/ui/*`
-on both listeners, renders the nav, an org switcher and a theme
-toggle, and loads the active page's remote. In development,
+**Optional UI build.** To keep Node and pnpm out of builds that serve no UI (a
+backend-only CI job, a headless tool), declare `[features] ui = []` and wrap the
+`build.rs` call in `omale_ui_build::build_if_feature("ui", || ...)`. Without the
+feature `$OUT_DIR/ui` stays empty and `include_dir!` still compiles.
+`Module::frontend` should then return `None` (`cfg!(feature = "ui")`). Likewise
+`omale-debug` serves its console page only with `features = ["ui"]`. Its JSON
+API under `/_debug/api/` needs no Node.
+
+**Routes and the shell object.** `:name` route segments land in `shell.params`.
+The deepest and most literal key wins. Each page renders in an error boundary.
+`shell` carries `me`, `org`/`setOrg`, `locale`, `theme`, `listener`, `navigate`,
+`fetch`/`json` (a non-2xx throws `ShellHttpError`), the `events` bus and
+`wired(subject)` ([optional wiring](events.md#optional-wiring)). Emit
+`entitlement-changed` after a checkout or trial so the shell refetches the
+manifest.
+
+**Navigation.** `Module::nav` adds to a `NavEntry` an icon (lucide names),
+translated labels, a default section, a badge and child pages:
+`Nav::user("/ui/tasks").icon("list-checks").label("fr", "Tâches").child(Nav::page(...))`.
+A `Nav` whose path is not a declared `NavEntry` fails the boot. A badge is a
+cheap module `GET` answering `omale::NavBadge`, polled. The default shell draws
+a curated set of icons and a generic one for other names.
+
+**Widgets.** A widget is a component a remote exports for other pages to embed.
+Declare it host-side with `Widget::user("open-count")` and embed it with
+`<RemoteWidget module="tasks" name="open-count" />`. It still talks only to its
+own module. `whenLocked` and `absent` choose what renders when it is locked or
+its module is not composed.
+
+**The manifest.** `GET /manifest.json` (`?org=<id>` for one org's gates) lists
+per module its mount, entry, nav entries and widgets. Each entry is `enabled`,
+or `locked` when the [feature gate](concepts.md#feature-gate) refuses it. The
+manifest also says which [optional events](events.md#optional-wiring) are
+`wired`. Locked entries show disabled and their remote is not loaded. Unwired
+ones are left out.
+
+**Dev server overrides.**
 `[shell] remote_overrides.tasks = "http://127.0.0.1:5180/src/user.tsx"` loads
 one remote's user entry from its Vite dev server (`pnpm run dev` in its
 `ui/`). Overrides are per surface, and each listener reads only its own: a
@@ -119,12 +161,17 @@ bare string is the user surface alone; `remote_overrides.tasks.user` and
 `remote_overrides.tasks.operator` set each one (env
 `OMALE_CFG_SHELL__REMOTE_OVERRIDES__TASKS__OPERATOR`), the operator one
 pointing at the same server's `src/operator.tsx`.
+Any nested config key takes one `__` per level in env:
+`OMALE_CFG_<MODULE>__<KEY>__<SUBKEY>`. Segments are lowercased, so a map key
+with capitals or `-` needs a config file.
 
 A product wanting its own chrome writes a module serving its own SPA with
 `omale_shell::Bundle::new(&UI, "/_web/")` (`router(config, Listener::App)`
 and `Listener::Operator`, `check("web")` in `start`), built with
 `omaleShell({ base: "/_web/" })` from `@omale/shell-kit/vite`; the two bases
-must match. The kit's runtime (`fetchManifest`, `navItems`, `navTree`,
+must match. With `icon: "favicon.svg"` (a file of the Vite public dir) the
+page links it as its icon and `Bundle` also answers `/favicon.ico` with it.
+ The kit's runtime (`fetchManifest`, `navItems`, `navTree`,
 `RemotePage`, `RemoteWidget`, `useShellBase`) does the rest.
 [`crates/omale-shell/ui`](../crates/omale-shell/ui) is a complete shell on
 the kit and the simplest starting point.

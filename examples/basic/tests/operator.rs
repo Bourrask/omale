@@ -40,6 +40,18 @@ async fn operators_see_every_orgs_counts_members_are_refused() -> anyhow::Result
     );
 
     let (status, body) = app
+        .operator_req("GET", "/tasks/by-org", Some("ops"), None)
+        .await?;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body,
+        serde_json::json!([
+            {"org_id": "acme", "tasks": 2},
+            {"org_id": "globex", "tasks": 1},
+        ])
+    );
+
+    let (status, body) = app
         .operator_req("GET", "/stats/task-counts", Some("alice"), None)
         .await?;
     assert_eq!(status, 403, "an org owner is not an operator");

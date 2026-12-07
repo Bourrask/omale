@@ -89,102 +89,20 @@ $ curl localhost:8080/reports
 - `:8081` is the operator listener: `/stats/task-counts` reads every org's
   count and answers only operators (under `dev`, the default subject is one
   there). The app listener never serves it.
-- `/reports` needs the feature `reports.premium`, which nobody holds.
+- `/reports` needs the feature `reports.premium`, which nobody holds until
+  `just example-grant acme` runs the example's `licences grant` op; then
+  it answers `the premium report`.
 
 The API reference is at <http://localhost:8080/docs>. Each `just run-example`
-starts on a fresh `omale_example` database, so it answers as above every
-time. Stop with Ctrl-C and `just db-down`; set `OMALE_ADDR` and
-`OMALE_OPERATOR_ADDR` (e.g. `OMALE_ADDR=127.0.0.1:18080 just run-example`) if
-port 8080 or 8081 is taken.
+starts on a fresh `omale_example` database and answers as above every time.
+Stop it with Ctrl-C. The Postgres container keeps running for the next run and
+for the test suite. If port 8080 or 8081 is taken, set `OMALE_ADDR` and
+`OMALE_OPERATOR_ADDR` (e.g. `OMALE_ADDR=127.0.0.1:18080 just run-example`).
 
-## A module and a host
-
-Two modules: `greeter` produces an event, `audit` consumes it. Neither knows
-the other exists; only `main` lists both.
-
-```rust
-use axum::extract::{Extension, Json};
-use omale::{
-    contract, enqueue, post, Ack, ApiError, ApiRouter, AppCtx, Consumes, Event, Module,
-    ModuleCtx, ModuleTx, Produces,
-};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct Greeted {
-    pub name: String,
-}
-
-impl Event for Greeted {
-    const NAME: &'static str = "greeted"; // published as `greeter.greeted`
-}
-
-pub struct Greeter;
-
-impl Produces<Greeted> for Greeter {}
-
-#[async_trait::async_trait]
-impl Module for Greeter {
-    type Config = ();
-    fn name(&self) -> &'static str {
-        "greeter"
-    }
-
-    // Mounted under /greeter: POST /greeter/hello
-    fn routes(&self, mc: &ModuleCtx<Self>) -> Option<ApiRouter<AppCtx>> {
-        Some(
-            ApiRouter::new()
-                .api_route("/hello", post(hello))
-                .layer(Extension(mc.clone())),
-        )
-    }
-
-    contract! { produces: [Greeted], }
-}
-
-async fn hello(
-    Extension(mc): Extension<ModuleCtx<Greeter>>,
-    Json(body): Json<Greeted>,
-) -> Result<&'static str, ApiError> {
-    let mut tx = mc.tx().await?;
-    enqueue(&mut tx, &body).await?;
-    tx.commit().await?; // the event exists only if this commits
-    Ok("queued")
-}
-
-pub struct Audit;
-
-#[async_trait::async_trait]
-impl Consumes<Greeted> for Audit {
-    // Runs in audit's own transaction; a redelivered event is skipped.
-    async fn handle(&self, ev: Greeted, _tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Ack> {
-        tracing::info!(name = %ev.name, "greeted");
-        Ok(Ack::Done)
-    }
-}
-
-#[async_trait::async_trait]
-impl Module for Audit {
-    type Config = ();
-    fn name(&self) -> &'static str {
-        "audit"
-    }
-
-    contract! { consumes: [Greeted], }
-}
-
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let _telemetry = omale::telemetry::init()?;
-    omale::Host::new()
-        .module(Greeter)
-        .module(Audit)
-        .entitlement(omale::Open) // `run()` does not exist until a gate is chosen
-        .run()
-        .await
-}
-```
+With Node 22 and pnpm, `just run-example-ui` serves the same example with its UI
+(cargo feature `ui`). The default shell at <http://localhost:8080> has a Tasks
+page and a Report page locked until the grant. The operator page is at
+<http://localhost:8081>.
 
 `just db-down` stops and removes the `omale-pg` container, with every database
 on it. `just db-up` starts an empty one.

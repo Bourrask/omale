@@ -4,8 +4,14 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+# Builds the tasks UI remote (ui/) and composes the default shell, which
+# needs Node.js 22 and pnpm. Off by default so the quickstart stays Rust-only.
+ui = ["dep:omale-shell", "omale-shell/ui"]
+
 [dependencies]
 omale.workspace = true
+omale-shell = { path = "../../crates/omale-shell", optional = true }
 tokio.workspace = true
 axum.workspace = true
 sqlx.workspace = true
@@ -19,6 +25,9 @@ tracing.workspace = true
 
 [dev-dependencies]
 omale = { workspace = true, features = ["testing"] }
+
+[build-dependencies]
+omale-ui-build.workspace = true
 
 [lints]
 workspace = true

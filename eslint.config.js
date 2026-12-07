@@ -31,7 +31,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["crates/omale-shell/kit/**/*.{ts,tsx}", "crates/omale-shell/ui/**/*.{ts,tsx}", "crates/omale-debug/ui/**/*.{js,jsx}"],
+    files: ["crates/omale-shell/kit/**/*.{ts,tsx}", "crates/omale-shell/ui/**/*.{ts,tsx}", "crates/omale-debug/ui/**/*.{js,jsx}", "examples/basic/ui/**/*.{ts,tsx}"],
     ...reactHooks.configs.flat.recommended,
   },
   {

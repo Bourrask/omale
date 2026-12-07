@@ -288,29 +288,43 @@ async fn required_consumer_without_producer_refuses_to_build() {
 }
 
 #[tokio::test]
-async fn an_org_grant_opens_the_gated_module_to_its_members() -> anyhow::Result<()> {
-    // The example composes no authority; the test stands one in by name.
-    let app = omale::testing::spawn(
-        omale_example_basic::host()
-            .module(omale::testing::StandIn("admin"))
-            .authorities(["admin"])
-            .authenticator(DevAuthenticator::default())
-            .entitlement(Open),
-    )
-    .await?;
+async fn the_licences_op_opens_the_gated_routes_to_the_orgs_members() -> anyhow::Result<()> {
+    let app = omale::testing::spawn(dev_host()).await?;
     app.seed_membership("acme", "alice", "member").await?;
+    app.seed_membership("globex", "bob", "member").await?;
     let (status, _) = app.req("GET", "/reports", Some("alice"), None).await?;
     assert_eq!(status, 403, "not granted yet");
+    let (status, _) = app
+        .req("GET", "/orgs/acme/tasks/report", Some("alice"), None)
+        .await?;
+    assert_eq!(status, 403, "the tasks report shares the gate");
+    let (status, _) = app
+        .req("GET", "/orgs/acme/tasks", Some("alice"), None)
+        .await?;
+    assert_eq!(status, 200, "the task list stays free");
 
-    app.grant(
-        "admin",
-        omale::GrantSubject::Org(OrgId("acme".into())),
-        &["reports.premium"],
+    // What `omale-example-basic op licences grant org=acme` runs: the grant
+    // goes out through the outbox and lands once relayed.
+    app.run_op(
+        "licences",
+        "grant",
+        omale::OpArgs::parse(&["org=acme".to_string()]),
     )
     .await?;
+    app.drain().await?;
+
     let (status, _) = app.req("GET", "/reports", Some("alice"), None).await?;
     assert_eq!(status, 200, "acme's grant reaches its member");
+    let (status, body) = app
+        .req("GET", "/orgs/acme/tasks/report", Some("alice"), None)
+        .await?;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["total"], 0);
     let (status, _) = app.req("GET", "/reports", Some("bob"), None).await?;
     assert_eq!(status, 403, "bob belongs to no granted org");
+    let (status, _) = app
+        .req("GET", "/orgs/globex/tasks/report", Some("bob"), None)
+        .await?;
+    assert_eq!(status, 403, "globex has no grant");
     Ok(())
 }

@@ -146,6 +146,19 @@ run-example: db-up
       -c "DROP DATABASE IF EXISTS omale_example WITH (FORCE)" -c "CREATE DATABASE omale_example"
     OMALE_DATABASE_URL="postgres://omale:omale@127.0.0.1:5433/omale_example" OMALE_ADDR="${OMALE_ADDR:-127.0.0.1:8080}" OMALE_OPERATOR_ADDR="${OMALE_OPERATOR_ADDR:-127.0.0.1:8081}" cargo run -p omale-example-basic
 
+# The same with the tasks UI in the default shell: browse http://127.0.0.1:8080
+# (app) and :8081 (operator). Needs Node 22 + pnpm. `just example-grant acme`
+# unlocks the Report page for acme.
+run-example-ui: db-up
+    docker exec {{pg_container}} psql -U omale -d postgres -q \
+      -c "DROP DATABASE IF EXISTS omale_example WITH (FORCE)" -c "CREATE DATABASE omale_example"
+    OMALE_DATABASE_URL="postgres://omale:omale@127.0.0.1:5433/omale_example" OMALE_ADDR="${OMALE_ADDR:-127.0.0.1:8080}" OMALE_OPERATOR_ADDR="${OMALE_OPERATOR_ADDR:-127.0.0.1:8081}" cargo run -p omale-example-basic --features ui
+
+# Grant reports.premium to an org of the running example (an op: it writes
+# the outbox, the server relays the grant).
+example-grant org="acme":
+    OMALE_DATABASE_URL="postgres://omale:omale@127.0.0.1:5433/omale_example" cargo run -p omale-example-basic -- op licences grant org={{org}}
+
 # Production image of the reference server (static musl → scratch). The
 # build context is this repo.
 image tag="omale-example":

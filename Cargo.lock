@@ -1611,6 +1611,8 @@ dependencies = [
  "async-trait",
  "axum",
  "omale",
+ "omale-shell",
+ "omale-ui-build",
  "schemars",
  "serde",
  "serde_json",

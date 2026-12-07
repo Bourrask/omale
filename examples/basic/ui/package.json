@@ -1,0 +1,22 @@
+{
+  "name": "omale-example-basic-ui",
+  "private": true,
+  "type": "module",
+  "description": "The example's tasks module UI remote: a user surface (src/user.tsx) and an operator surface (src/operator.tsx), one Vite build each. React stays external (the shell's import map), pinned to omale_shell::REACT_VERSION. Built by the crate's build.rs with cargo feature `ui`.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && omale-remote-build user operator",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@omale/shell-kit": "link:../../../crates/omale-shell/kit",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  }
+}

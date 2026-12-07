@@ -4,5 +4,5 @@ import { omaleShell } from "@omale/shell-kit/vite";
 
 // `base` must match `ASSET_PREFIX` in src/lib.rs.
 export default defineConfig({
-  plugins: [omaleShell({ base: "/_shell/" }), react()],
+  plugins: [omaleShell({ base: "/_shell/", icon: "favicon.svg" }), react()],
 });

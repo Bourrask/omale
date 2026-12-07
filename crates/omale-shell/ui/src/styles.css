@@ -90,6 +90,7 @@ body {
 }
 a.nav-item:hover { background: var(--surface); }
 .nav-item.active { background: var(--surface); color: hsl(var(--primary)); }
+.nav-icon { flex: none; }
 .nav-item.locked { color: hsl(var(--muted-foreground)); opacity: 0.6; cursor: not-allowed; }
 .shell-subnav { display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.25rem 1rem; border-bottom: 1px solid var(--line); }
 .org-select,
