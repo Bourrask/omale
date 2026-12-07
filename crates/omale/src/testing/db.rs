@@ -1,5 +1,6 @@
 //! Throwaway test databases: one per `spawn`, dropped with its last handle
-//! (panics included), kept with `OMALE_TEST_KEEP_DB=1`.
+//! together with its module roles (panics included), both kept with
+//! `OMALE_TEST_KEEP_DB=1`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -51,20 +52,12 @@ impl Drop for TestDb {
                     .enable_all()
                     .build()?;
                 rt.block_on(async {
-                    use sqlx::Connection;
-                    let work = async {
-                        let mut conn = sqlx::PgConnection::connect(&owner_url).await?;
-                        // FORCE: terminate whatever connections are left
-                        // (pools still closing, servers a test spawned).
-                        sqlx::query(&format!(r#"DROP DATABASE IF EXISTS "{name}" WITH (FORCE)"#))
-                            .execute(&mut conn)
-                            .await?;
-                        conn.close().await?;
-                        anyhow::Ok(())
-                    };
-                    tokio::time::timeout(std::time::Duration::from_secs(30), work)
-                        .await
-                        .map_err(|_| anyhow::anyhow!("timed out"))?
+                    tokio::time::timeout(
+                        std::time::Duration::from_secs(30),
+                        drop_database(&owner_url, &name),
+                    )
+                    .await
+                    .map_err(|_| anyhow::anyhow!("timed out"))?
                 })
             })
             .map_err(anyhow::Error::from)
@@ -76,6 +69,35 @@ impl Drop for TestDb {
             eprintln!("omale: could not drop test database {}: {e:#}", self.name);
         }
     }
+}
+
+async fn drop_database(owner_url: &str, name: &str) -> anyhow::Result<()> {
+    use sqlx::Connection;
+    let mut conn = sqlx::PgConnection::connect(owner_url).await?;
+    // FORCE: terminate whatever connections are left (pools still closing,
+    // servers a test spawned).
+    sqlx::query(&format!(r#"DROP DATABASE IF EXISTS "{name}" WITH (FORCE)"#))
+        .execute(&mut conn)
+        .await?;
+    // Roles are cluster-wide and survive the database. Dropped after it: with
+    // the database gone, nothing they owned or were granted is left to block
+    // the drop.
+    let roles: Vec<String> = sqlx::query_scalar(
+        "SELECT r.rolname::text FROM pg_roles r \
+         JOIN pg_shdescription d ON d.objoid = r.oid \
+         AND d.classoid = 'pg_authid'::regclass \
+         WHERE d.description = $1",
+    )
+    .bind(crate::storage::module_role_comment(name))
+    .fetch_all(&mut conn)
+    .await?;
+    for role in roles {
+        sqlx::query(&format!(r#"DROP ROLE IF EXISTS "{role}""#))
+            .execute(&mut conn)
+            .await?;
+    }
+    conn.close().await?;
+    Ok(())
 }
 
 /// A test database's url, as [`TestApp::database_url`](super::TestApp::database_url) hands it out. Reads

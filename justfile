@@ -24,7 +24,13 @@ db-up:
 db-down:
     -docker rm -f {{pg_container}} >/dev/null 2>&1
 
-# Drop leftover test databases (each TestApp::spawn creates a fresh one).
+# Drop leftover test databases (each TestApp::spawn creates a fresh one) and
+# the roles they leave: module roles and test owners whose database is gone.
+# A role anything still depends on (a database grant, an owned object) is
+# never touched, so other databases on the server keep theirs. Module roles
+# from before the provisioning comment carry no database name; for those,
+# having no dependency at all is what proves the database gone. Commits
+# every 1000 drops so the lock table never holds a whole sweep.
 db-sweep:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -33,6 +39,39 @@ db-sweep:
       docker exec {{pg_container}} psql -U omale -c \
         "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" >/dev/null
     done
+    docker exec -i {{pg_container}} psql -U omale -v ON_ERROR_STOP=1 -q <<'SQL'
+    DO $$
+    DECLARE
+        r record;
+        n int := 0;
+    BEGIN
+        FOR r IN
+            SELECT a.rolname FROM pg_roles a
+            LEFT JOIN pg_shdescription d
+                ON d.objoid = a.oid AND d.classoid = 'pg_authid'::regclass
+            WHERE NOT EXISTS (
+                    SELECT 1 FROM pg_shdepend s
+                    WHERE s.refclassid = 'pg_authid'::regclass AND s.refobjid = a.oid)
+              AND ((a.rolname ~ '^om_[0-9a-f]{16}$'
+                    AND (d.description IS NULL
+                         OR (d.description LIKE 'omale module role of database omale\_test\_%'
+                             AND NOT EXISTS (
+                                 SELECT 1 FROM pg_database
+                                 WHERE 'omale module role of database ' || datname = d.description))))
+                OR (a.rolname ~ '^omale_test_owner_[0-9a-f]{32}$'
+                    AND NOT EXISTS (
+                        SELECT 1 FROM pg_database
+                        WHERE datname = 'omale_test_' || substr(a.rolname, 18))))
+        LOOP
+            EXECUTE format('DROP ROLE IF EXISTS %I', r.rolname);
+            n := n + 1;
+            IF n % 1000 = 0 THEN
+                COMMIT;
+            END IF;
+        END LOOP;
+        RAISE NOTICE 'dropped % leaked test roles', n;
+    END $$;
+    SQL
 
 # The whole Rust suite (unit, integration, conformance, compile-fail), with
 # default features, so no Node needed. Ephemeral DB.

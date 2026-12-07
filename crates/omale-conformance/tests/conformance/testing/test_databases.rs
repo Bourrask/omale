@@ -99,3 +99,55 @@ async fn the_database_lives_while_a_boot_or_its_url_does() -> anyhow::Result<()>
     assert!(!exists(&name).await?, "{name} left behind");
     Ok(())
 }
+
+/// The module roles a database grants CONNECT to, read from its ACL: the
+/// check does not lean on how the host finds them.
+async fn module_roles(name: &str) -> anyhow::Result<Vec<String>> {
+    let observer = sqlx::PgPool::connect(&server_url()).await?;
+    let roles = sqlx::query_scalar(
+        "SELECT r.rolname::text FROM pg_database d, aclexplode(d.datacl) a \
+         JOIN pg_roles r ON r.oid = a.grantee \
+         WHERE d.datname = $1 AND r.rolname LIKE 'om\\_%' ORDER BY 1",
+    )
+    .bind(name)
+    .fetch_all(&observer)
+    .await?;
+    observer.close().await;
+    Ok(roles)
+}
+
+async fn existing_roles(roles: &[String]) -> anyhow::Result<Vec<String>> {
+    let observer = sqlx::PgPool::connect(&server_url()).await?;
+    let left =
+        sqlx::query_scalar("SELECT rolname::text FROM pg_roles WHERE rolname = ANY($1) ORDER BY 1")
+            .bind(roles)
+            .fetch_all(&observer)
+            .await?;
+    observer.close().await;
+    Ok(left)
+}
+
+/// Roles are cluster-wide: a shared test Postgres would otherwise gain a
+/// role per module per test run.
+#[tokio::test]
+async fn dropping_the_test_app_drops_its_module_roles_only() -> anyhow::Result<()> {
+    let gone = omale::testing::spawn(host()).await?;
+    let kept = omale::testing::spawn(host()).await?;
+    used(&gone).await?;
+    used(&kept).await?;
+    let gone_roles = module_roles(gone.database_name()).await?;
+    let kept_roles = module_roles(kept.database_name()).await?;
+    assert!(!gone_roles.is_empty() && !kept_roles.is_empty());
+
+    drop(gone);
+    assert_eq!(existing_roles(&gone_roles).await?, Vec::<String>::new());
+    assert_eq!(existing_roles(&kept_roles).await?, kept_roles);
+    let kept_name = kept.database_name().to_string();
+    drop(kept);
+    assert_eq!(
+        existing_roles(&kept_roles).await?,
+        Vec::<String>::new(),
+        "{kept_name}"
+    );
+    Ok(())
+}

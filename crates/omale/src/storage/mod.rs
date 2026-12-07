@@ -97,6 +97,13 @@ pub(crate) fn module_role(database: &str, module: &str) -> String {
     role_for(database, &schema_for(module))
 }
 
+/// The comment provisioning puts on a module role. Roles outlive their
+/// database and the hashed name cannot be traced back to it; this is what
+/// lets a cleanup find the roles of a dropped database, and only those.
+pub(crate) fn module_role_comment(database: &str) -> String {
+    format!("omale module role of database {database}")
+}
+
 /// Hashed because roles are cluster-wide while schemas are per database, and
 /// Postgres truncates identifiers at 63 bytes.
 fn role_for(database: &str, schema: &str) -> String {

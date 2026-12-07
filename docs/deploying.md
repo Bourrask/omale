@@ -26,67 +26,29 @@ The database and its `max_connections` stay yours.
 
 ## Environment
 
-| Variable | Meaning |
-| --- | --- |
-| `OMALE_DATABASE_URL` | the owner connection (required) |
-| `OMALE_ADDR` | app listener, default `127.0.0.1:8080` |
-| `OMALE_OPERATOR_ADDR` | operator listener; unset, operator surfaces are served nowhere |
-| `OMALE_CONFIG_FILE` | one TOML config file |
-| `OMALE_CONFIG_DIR` | config directories, `:`-separated (`;` on Windows); every `*.toml`, in name order |
-| `OMALE_CFG_<MODULE>__<KEY>` | one config value, overriding the files |
-| `OMALE_AUTH` | `dev` or `proxy`; required in release builds unless the binary installs an authenticator ([Tenancy and auth](tenancy-and-auth.md#authenticators)) |
-| `OMALE_AUTH_USER_HEADER` | proxy: subject header, default `X-Forwarded-Email`, else `X-Forwarded-User` |
-| `OMALE_AUTH_GROUPS_HEADER` | proxy: groups header, default `X-Forwarded-Groups` (comma-separated) |
-| `OMALE_AUTH_OPERATOR_GROUP` | proxy: members of this group are operators |
-| `OMALE_AUTH_TRUSTED_PEERS` | proxy: comma-separated CIDRs allowed to send identity headers |
-| `OMALE_AUTH_PROXY_SECRET`, `OMALE_AUTH_PROXY_SECRET_HEADER` | proxy: shared secret, header default `X-Omale-Proxy-Secret` |
-| `OMALE_AUTH_OPERATORS` | operator subject ids, comma-separated |
-| `OMALE_AUTH_OPERATOR_BY_LISTENER` | `true`: everyone authenticated on the operator listener is an operator |
-| `OMALE_MODULES` | this instance's module slice, comma-separated (`--modules=` wins) |
-| `OMALE_METRICS_TOKEN` | bearer token required on `/metrics` |
-| `OMALE_CREDENTIAL_KEY` | derive module role passwords instead of storing them |
-| `RUST_LOG` | log filter, default `info`; logs go to stderr |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_*` | export spans and logs over OTLP/HTTP (needs omale with `features = ["otel"]`); unset, nothing leaves the process |
+| Variable                                                    | Meaning                                                                                                                                           |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OMALE_DATABASE_URL`                                        | the owner connection (required)                                                                                                                   |
+| `OMALE_ADDR`                                                | app listener, default `127.0.0.1:8080`                                                                                                            |
+| `OMALE_OPERATOR_ADDR`                                       | operator listener; unset, operator pages are served nowhere                                                                                       |
+| `OMALE_CONFIG_FILE`                                         | one TOML config file                                                                                                                              |
+| `OMALE_CONFIG_DIR`                                          | config directories, `:`-separated (`;` on Windows); every `*.toml`, in name order                                                                 |
+| `OMALE_CFG_<MODULE>__<KEY>`                                 | one config value, overriding the files                                                                                                            |
+| `OMALE_AUTH`                                                | `dev` or `proxy`; required in release builds unless the binary installs an authenticator ([Tenancy and auth](tenancy-and-auth.md#authenticators)) |
+| `OMALE_AUTH_USER_HEADER`                                    | proxy: subject header, default `X-Forwarded-Email`, else `X-Forwarded-User`                                                                       |
+| `OMALE_AUTH_GROUPS_HEADER`                                  | proxy: groups header, default `X-Forwarded-Groups` (comma-separated)                                                                              |
+| `OMALE_AUTH_OPERATOR_GROUP`                                 | proxy: members of this group are operators                                                                                                        |
+| `OMALE_AUTH_TRUSTED_PEERS`                                  | proxy: comma-separated CIDRs allowed to send identity headers                                                                                     |
+| `OMALE_AUTH_PROXY_SECRET`, `OMALE_AUTH_PROXY_SECRET_HEADER` | proxy: shared secret, header default `X-Omale-Proxy-Secret`                                                                                       |
+| `OMALE_AUTH_OPERATORS`                                      | operator subject ids, comma-separated                                                                                                             |
+| `OMALE_AUTH_OPERATOR_BY_LISTENER`                           | `true`: everyone authenticated on the operator listener is an operator                                                                            |
+| `OMALE_MODULES`                                             | this instance's module slice, comma-separated (`--modules=` wins)                                                                                 |
+| `OMALE_METRICS_TOKEN`                                       | bearer token required on `/metrics`                                                                                                               |
+| `OMALE_CREDENTIAL_KEY`                                      | derive module role passwords instead of storing them                                                                                              |
+| `RUST_LOG`                                                  | log filter, default `info`; logs go to stderr                                                                                                     |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_*`                     | export spans and logs over OTLP/HTTP (needs omale with `features = ["otel"]`); unset, nothing leaves the process                                  |
 
-A builder call (`.database_url(...)`, `.addr(...)`, ...) beats its variable.
-
-## Database
-
-The owner connection must be able to create schemas and roles: `CREATEROLE`
-and ownership of the database, not superuser. Every boot provisions each
-module's schema and role and runs its migrations idempotently, so replicas
-can start together. Module role passwords are generated on first boot and
-stored readable by the owner only; with `OMALE_CREDENTIAL_KEY` they are
-derived from the key instead (changing it changes every password: restart all
-instances together).
-
-## Database layout
-
-Each module gets a schema `m_<module>` (lower-cased, other characters as
-`_`), created by the owner, and a login role `om_<hash>` limited to that
-schema; it has no access to `omale` or any sibling schema. Beside the
-module's own tables, the framework keeps `_omale_outbox`, `_omale_inbox`,
-`_omale_declared` (and `_omale_grants` for a grants replica) there.
-
-The host's tables live in schema `omale`:
-
-| Table | Holds |
-| --- | --- |
-| `deployment` | the deployment id minted on first boot |
-| `membership` | who belongs to which org, folded from the directory |
-| `grants` | entitlement grants, folded from the authorities |
-| `dlq` | dead letters with their full envelope |
-| `relay_lease` | each module relay's leader and fencing epoch |
-| `relay_checkpoint` | each module's last relayed outbox seq (`Log` source) |
-| `replica_bootstrap` | which replicas were bootstrapped from a snapshot |
-| `schedule_runs` | schedule slot claims, pruned by the framework |
-| `module_credentials` | stored module role passwords |
-
-Read anything. Change only through ops: dead letters with `op host dlq`
-([Failures](events.md#failures)), passwords with `op host
-rotate-credentials`. The one manual prune is the `Log` outbox below. Never
-delete `_omale_inbox` rows: they are the dedup record, so a redelivered event
-would run again.
+A builder call such as `.database_url(...)` or `.addr(...)` beats its variable.
 
 ## Configuration
 

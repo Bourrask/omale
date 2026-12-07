@@ -331,7 +331,9 @@ async fn create_role(
             END IF;
         END $$;
         GRANT CONNECT ON DATABASE "{database}" TO "{role}";
-        "#
+        COMMENT ON ROLE "{role}" IS '{comment}';
+        "#,
+        comment = super::module_role_comment(database).replace('\'', "''"),
     );
     // One key for every module: `GRANT CONNECT ON DATABASE` rewrites the
     // database's ACL row, which two modules' boots would race on (and the

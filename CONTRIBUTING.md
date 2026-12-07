@@ -26,9 +26,9 @@ OMALE_TEST_DATABASE_URL=postgres://omale:omale@127.0.0.1:5433/postgres \
   cargo test -p omale-conformance --test conformance -- <name>
 ```
 
-Each test creates a throwaway `omale_test_*` database and drops it when done.
-Set `OMALE_TEST_KEEP_DB=1` to keep it for inspection; `just db-sweep` drops
-what killed processes leave behind.
+Each test creates a throwaway `omale_test_*` database and drops it, with its
+module roles, when done. Set `OMALE_TEST_KEEP_DB=1` to keep both for inspection.
+`just db-sweep` drops what killed processes leave behind.
 
 Other recipes:
 

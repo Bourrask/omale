@@ -105,19 +105,13 @@ app.grant("admin", GrantSubject::Org(OrgId("acme".into())), &["reports.premium"]
     .await?;
 ```
 
-`GrantSubject::Subject(..)` grants one caller, `GrantSubject::Deployment`
-everyone. A refusal is `403 {"error":"entitlement","reason":"feature
-'reports.premium' is not granted"}`. `app.deliver("admin", &grant)` sends a
-full `Grant` (limits, `valid_until`); an empty feature list revokes.
-
-## Throwaway databases
-
-Each `spawn` creates an `omale_test_<uuid>` database and drops it once the
-`TestApp` and everything derived from it are gone, also on panic.
-`OMALE_TEST_KEEP_DB=1` keeps them. To boot twice on one database (an upgrade,
-a module joining late), pass `first.database_url()` to
-`omale::testing::spawn_on(other_host, &url)`. Never create a database by hand
-in a test: the test host does not drop what it did not create.
+Before the grant, a member of `acme` gets `403 {"error":"entitlement"}` on
+`/reports`. After it, the member gets 200 and a non-member still gets 403.
+[`examples/basic/tests/route_gate.rs`](../examples/basic/tests/route_gate.rs) is
+a complete test of the same pattern. `GrantSubject::Subject(..)` grants one
+caller and `GrantSubject::Deployment` grants everyone. For a full `Grant`
+(limits, `valid_until`), use `app.deliver("admin", &grant)`. An empty feature
+list revokes.
 
 ## Testing event versions
 
