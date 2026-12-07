@@ -288,7 +288,7 @@ async fn required_consumer_without_producer_refuses_to_build() {
 }
 
 #[tokio::test]
-async fn the_licences_op_opens_the_gated_routes_to_the_orgs_members() -> anyhow::Result<()> {
+async fn the_admin_op_opens_the_gated_routes_to_the_orgs_members() -> anyhow::Result<()> {
     let app = omale::testing::spawn(dev_host()).await?;
     app.seed_membership("acme", "alice", "member").await?;
     app.seed_membership("globex", "bob", "member").await?;
@@ -303,10 +303,10 @@ async fn the_licences_op_opens_the_gated_routes_to_the_orgs_members() -> anyhow:
         .await?;
     assert_eq!(status, 200, "the task list stays free");
 
-    // What `omale-example-basic op licences grant org=acme` runs: the grant
+    // What `omale-example-basic op admin grant org=acme` runs: the grant
     // goes out through the outbox and lands once relayed.
     app.run_op(
-        "licences",
+        "admin",
         "grant",
         omale::OpArgs::parse(&["org=acme".to_string()]),
     )

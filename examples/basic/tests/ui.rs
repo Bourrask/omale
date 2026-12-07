@@ -71,12 +71,8 @@ async fn the_report_page_is_locked_until_the_org_is_granted() -> anyhow::Result<
         ]
     );
 
-    app.run_op(
-        "licences",
-        "grant",
-        OpArgs::parse(&["org=acme".to_string()]),
-    )
-    .await?;
+    app.run_op("admin", "grant", OpArgs::parse(&["org=acme".to_string()]))
+        .await?;
     app.drain().await?;
 
     assert_eq!(

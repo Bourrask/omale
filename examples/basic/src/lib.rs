@@ -16,10 +16,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-mod licences;
+mod admin;
 mod ui;
 
-pub use licences::Licences;
+pub use admin::Admin;
 
 /// Every module of the product, and which one is the directory. The binary
 /// adds the gate posture; the tests add an authenticator first.
@@ -32,9 +32,9 @@ pub fn host() -> Host {
         // Org membership is believed only from the declared directory: a
         // module cannot make anyone a member by publishing the record.
         .directory("members")
-        .module(Licences)
+        .module(Admin)
         // Only an authority's `Grant` records unlock features.
-        .authorities(["licences"]);
+        .authorities(["admin"]);
     ui::with_shell(host)
 }
 

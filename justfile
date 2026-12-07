@@ -157,7 +157,7 @@ run-example-ui: db-up
 # Grant reports.premium to an org of the running example (an op: it writes
 # the outbox, the server relays the grant).
 example-grant org="acme":
-    OMALE_DATABASE_URL="postgres://omale:omale@127.0.0.1:5433/omale_example" cargo run -p omale-example-basic -- op licences grant org={{org}}
+    OMALE_DATABASE_URL="postgres://omale:omale@127.0.0.1:5433/omale_example" cargo run -p omale-example-basic -- op admin grant org={{org}}
 
 # Production image of the reference server (static musl → scratch). The
 # build context is this repo.

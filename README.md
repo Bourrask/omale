@@ -79,19 +79,23 @@ $ curl localhost:8080/reports
 {"error":"entitlement","reason":"feature 'reports.premium' is not granted"}
 ```
 
-- In a debug build with `OMALE_AUTH` unset, every request acts as the
-  subject `dev`, which the example's directory module makes an owner of
-  `acme`. Any other org answers `403 {"error":"not_a_member"}`.
-- The create wrote the task and a `TaskCreated` event in one transaction.
-  The `stats` module counted it from that event: it never reads the `tasks`
-  table, and `tasks` does not know it exists. Delivery is asynchronous,
-  so the count reads `0` until the relay hands the event over a moment later.
-- `:8081` is the operator listener: `/stats/task-counts` reads every org's
-  count and answers only operators (under `dev`, the default subject is one
-  there). The app listener never serves it.
-- `/reports` needs the feature `reports.premium`, which nobody holds until
-  `just example-grant acme` runs the example's `licences grant` op; then
-  it answers `the premium report`.
+What happened:
+
+1. The create wrote the task and a `TaskCreated` event in one transaction.
+2. The `stats` module counted the task from that event. It never reads the
+   `tasks` table, and `tasks` does not know `stats` exists. Delivery is
+   asynchronous: the count reads `0` until the relay hands the event over a
+   moment later.
+3. `:8081` is the operator listener. `/stats/task-counts` reads every org's
+   count and answers only operators. The app listener never serves it.
+4. `/reports` needs the feature `reports.premium`, and nobody holds it yet. Run
+   `just example-grant acme` and it answers `the premium report`.
+
+Who you are: in a debug build with `OMALE_AUTH` unset, every request acts as one
+built-in development user, named `dev`. The example has a module that records
+who belongs to which org, and it makes `dev` an owner of `acme`. Any other org
+answers `403 {"error":"not_a_member"}`. On the operator listener, `dev` is also
+an operator.
 
 The API reference is at <http://localhost:8080/docs>. Each `just run-example`
 starts on a fresh `omale_example` database and answers as above every time.

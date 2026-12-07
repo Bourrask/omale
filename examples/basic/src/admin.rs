@@ -4,22 +4,22 @@
 //! billing flow or a licence import; this one has an operator command:
 //!
 //! ```sh
-//! omale-example-basic op licences grant org=acme
+//! omale-example-basic op admin grant org=acme
 //! ```
 
 use omale::{contract, enqueue, Grant, GrantSubject, Module, Op, OrgId, Produces};
 
 use crate::REPORTS_FEATURE;
 
-pub struct Licences;
+pub struct Admin;
 
-impl Produces<Grant> for Licences {}
+impl Produces<Grant> for Admin {}
 
 #[async_trait::async_trait]
-impl Module for Licences {
+impl Module for Admin {
     type Config = ();
     fn name(&self) -> &'static str {
-        "licences"
+        "admin"
     }
 
     contract! {
@@ -42,7 +42,7 @@ impl Module for Licences {
                         features: [REPORTS_FEATURE.to_string()].into(),
                         limits: Default::default(),
                         valid_until: None,
-                        source: "licences".into(),
+                        source: "admin".into(),
                     },
                 )
                 .await?;
