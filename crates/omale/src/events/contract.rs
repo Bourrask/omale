@@ -23,6 +23,8 @@ pub enum Delivery {
 pub struct ConsumerDecl {
     pub name: &'static str,
     pub necessity: Necessity,
+    /// The event's Rust type, last path segment, for boot errors.
+    pub(crate) type_name: &'static str,
     /// Only replicas are bootstrapped from snapshots: replaying current truth
     /// into a business reaction would re-trigger its side effects.
     pub replica: bool,
@@ -81,6 +83,7 @@ impl Contract {
         self.consumers.push(ConsumerDecl {
             name: E::NAME,
             necessity: <M as Consumes<E>>::NECESSITY,
+            type_name: short_type_name::<E>(),
             replica: false,
             binder,
         });
@@ -100,6 +103,7 @@ impl Contract {
         self.consumers.push(ConsumerDecl {
             name: E::NAME,
             necessity: <M as Replicates<E>>::NECESSITY,
+            type_name: short_type_name::<E>(),
             replica: true,
             binder,
         });
@@ -131,4 +135,12 @@ impl Contract {
             binder,
         });
     }
+}
+
+fn short_type_name<E>() -> &'static str {
+    let full = std::any::type_name::<E>();
+    // Generic arguments may hold `::` too, so split only before them.
+    let head = full.split('<').next().unwrap_or(full);
+    let start = head.rfind("::").map_or(0, |i| i + 2);
+    &full[start..]
 }

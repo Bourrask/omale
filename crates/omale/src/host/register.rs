@@ -53,6 +53,7 @@ pub(crate) struct PendingModule {
 
 pub(crate) struct ConsumerMeta {
     pub(crate) name: &'static str,
+    pub(crate) type_name: &'static str,
     pub(crate) necessity: Necessity,
     /// A `replicates:` edge rather than a plain consumer.
     pub(crate) replica: bool,
@@ -104,6 +105,7 @@ impl Host<Ungated> {
                 .iter()
                 .map(|c| ConsumerMeta {
                     name: c.name,
+                    type_name: c.type_name,
                     necessity: c.necessity,
                     replica: c.replica,
                 })

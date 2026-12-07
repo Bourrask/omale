@@ -8,7 +8,7 @@ use super::settings::Selection;
 use crate::entitlement::Grant;
 use crate::events::wiring::{TrustTable, Wiring, WiringInput};
 use crate::events::{Event, Necessity, Trust};
-use crate::host::register::PendingModule;
+use crate::host::register::{ConsumerMeta, PendingModule};
 use crate::host::{ContractSummary, Gated, Host};
 use crate::tenancy::MembershipChanged;
 
@@ -205,7 +205,7 @@ pub(super) fn contract_graph(
             .iter()
             .filter(|c| c.necessity == Necessity::Required)
         {
-            edges.check(m.name, c.name)?;
+            edges.check(m.name, c)?;
         }
     }
     Ok(ContractGraph {
@@ -245,12 +245,16 @@ struct RequiredEdges<'a> {
 }
 
 impl RequiredEdges<'_> {
-    fn check(&self, module: &str, event: &str) -> anyhow::Result<()> {
+    fn check(&self, module: &str, c: &ConsumerMeta) -> anyhow::Result<()> {
+        let event = c.name;
         if !self.produced.contains(event) && !self.external_names.contains(event) {
+            let group = if c.replica { "replicates" } else { "consumes" };
             anyhow::bail!(
                 "module '{module}' consumes '{event}', but no module composed in this host \
-                 produces it: add the producing module (.module(...)) or declare it external \
-                 (.external(...))"
+                 produces it: add the producing module (.module(...)), declare it external \
+                 (.external(...)), or mark the edge optional in contract! \
+                 ({group}: [optional {}])",
+                c.type_name
             );
         }
         // The in-process bus cannot reach a module running in another

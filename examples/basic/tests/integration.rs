@@ -282,8 +282,8 @@ async fn required_consumer_without_producer_refuses_to_build() {
     assert_eq!(
         err.to_string(),
         "module 'orphan' consumes 'phantom.event', but no module composed in this host \
-         produces it: add the producing module (.module(...)) or declare it external \
-         (.external(...))"
+         produces it: add the producing module (.module(...)), declare it external \
+         (.external(...)), or mark the edge optional in contract! (consumes: [optional Phantom])"
     );
 }
 
