@@ -3,7 +3,7 @@
 //! holds. Version conflicts are retried through the decider rather than
 //! surfaced to the caller.
 
-use omale::{Module, ModuleCtx, ModuleTx};
+use omale::{Module, ModuleCtx, ModuleTx, OrgId};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
@@ -60,8 +60,14 @@ impl From<EsError> for omale::ApiError {
 
 /// Call from `Module::start`.
 pub async fn provision<M: Module>(mc: &ModuleCtx<M>) -> anyhow::Result<()> {
+    // One implicit transaction under an advisory lock: replicas booting
+    // together cannot race on the constraint swap. Versions are per
+    // (kind, stream): two aggregate kinds may share a stream id. A table
+    // created with the older (stream_id, version) key is widened in place;
+    // its rows already satisfy the wider key.
     sqlx::raw_sql(
         r#"
+        SELECT pg_advisory_xact_lock(hashtext(current_schema() || '._omale_events'));
         CREATE TABLE IF NOT EXISTS _omale_events (
             global_seq  BIGSERIAL PRIMARY KEY,
             stream_id   TEXT NOT NULL,
@@ -70,8 +76,29 @@ pub async fn provision<M: Module>(mc: &ModuleCtx<M>) -> anyhow::Result<()> {
             schema_version SMALLINT NOT NULL DEFAULT 1,
             payload     JSONB NOT NULL,
             recorded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-            UNIQUE (stream_id, version)
+            CONSTRAINT _omale_events_kind_stream_version_key UNIQUE (kind, stream_id, version)
         );
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conrelid = '_omale_events'::regclass
+                  AND conname = '_omale_events_kind_stream_version_key'
+            ) THEN
+                ALTER TABLE _omale_events
+                    ADD CONSTRAINT _omale_events_kind_stream_version_key
+                    UNIQUE (kind, stream_id, version);
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conrelid = '_omale_events'::regclass
+                  AND conname = '_omale_events_stream_id_version_key'
+            ) THEN
+                ALTER TABLE _omale_events
+                    DROP CONSTRAINT _omale_events_stream_id_version_key;
+            END IF;
+        END
+        $$;
         "#,
     )
     .execute(mc.pool())
@@ -154,6 +181,16 @@ pub async fn append<A: Aggregate, M: Module>(
 
 const MAX_RETRIES: u32 = 5;
 
+async fn begin<M: Module>(
+    mc: &ModuleCtx<M>,
+    org: Option<&OrgId>,
+) -> anyhow::Result<ModuleTx<'static, M>> {
+    match org {
+        Some(org) => mc.tx_for_org(org).await,
+        None => mc.tx().await,
+    }
+}
+
 /// `Send`-explicit: `exec` callers inside axum handlers stay `Send`.
 pub type ProjectFuture<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send + 'a>>;
@@ -172,8 +209,15 @@ pub type ProjectFuture<'a> =
 /// `project` returns a boxed future (`|tx, events| Box::pin(async move { … })`)
 /// because a bare async closure can't be bounded `Send`, which axum handlers
 /// need.
+///
+/// `org` binds each attempt's transaction: `Some(org)` for an aggregate that
+/// belongs to an org (from an `OrgScope`, `Some(scope.org())`), and the
+/// projection may touch org tables and every event it enqueues carries the
+/// org to its consumers; `None` for a genuinely global aggregate, whose
+/// events reach consumers unbound.
 pub async fn exec<A, M, D, P>(
     mc: &ModuleCtx<M>,
+    org: Option<&OrgId>,
     stream: &StreamId,
     decide: D,
     project: P,
@@ -187,7 +231,7 @@ where
     let mut attempt = 0;
     loop {
         attempt += 1;
-        let mut tx = mc.tx().await.map_err(EsError::Other)?;
+        let mut tx = begin(mc, org).await.map_err(EsError::Other)?;
         let (agg, version) = load::<A, M>(&mut tx, stream).await?;
         let events = decide(&agg).map_err(EsError::Other)?;
         if events.is_empty() {

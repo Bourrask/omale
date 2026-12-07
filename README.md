@@ -131,6 +131,7 @@ for desktop and standalone installs
   event.
 - [Events in depth](docs/events-in-depth.md): relay source, replicas and
   snapshots, record trust, NATS.
+- [Event sourcing](docs/event-sourcing.md): aggregates, `exec`, projections.
 - [Tenancy and auth](docs/tenancy-and-auth.md): orgs, row-level security,
   authenticators, operators.
 - [Gating](docs/gating.md): features, grants, providers.
