@@ -1,6 +1,6 @@
 //! Macros re-exported at the crate root for module authors.
 
-/// Embeds a directory at compile time as an [`omale::Dir`](crate::Dir) — a module's
+/// Embeds a directory at compile time as an [`omale::Dir`](crate::Dir): a module's
 /// built UI for [`Module::frontend`](crate::Module::frontend):
 ///
 /// ```ignore
@@ -33,7 +33,7 @@ macro_rules! include_dir {
 /// Groups are optional but ordered (`produces`, then `consumes`, then
 /// `replicates`, then `snapshot`), separated by commas; a trailing comma is
 /// optional. Listing an event without the matching
-/// `Produces`/`Consumes`/`Replicates`/`Snapshots` impl is a compile error —
+/// `Produces`/`Consumes`/`Replicates`/`Snapshots` impl is a compile error:
 /// the macro is the single source of the list; declarations and impls cannot
 /// drift.
 ///
@@ -42,7 +42,7 @@ macro_rules! include_dir {
 /// from the producer's `snapshot:` when the module joins late.
 ///
 /// `snapshot:` takes one event type (`snapshot: Grant,`) or a list
-/// (`snapshot: [MembershipChanged, TeamRenamed],`) — one
+/// (`snapshot: [MembershipChanged, TeamRenamed],`), one
 /// `Snapshots<E>` impl per listed type, each bootstrapping the replicas of
 /// its own subject.
 #[macro_export]

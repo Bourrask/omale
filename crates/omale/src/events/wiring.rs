@@ -47,7 +47,7 @@ impl TrustTable {
         }
         if !conflicts.is_empty() {
             anyhow::bail!(
-                "event types disagree on whose records to believe (Event::TRUST) — \
+                "event types disagree on whose records to believe (Event::TRUST): \
                  every type naming an event must declare the same trust: {}",
                 conflicts.join(" | ")
             );

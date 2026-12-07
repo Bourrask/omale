@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::error::ApiError;
 use crate::module::{Module, ModuleTx};
 
-/// Keys of this kind currently managed by config — list DTOs set
+/// Keys of this kind currently managed by config; list DTOs set
 /// `managed: bool` from it (the UI shows "Managed by config", read-only).
 /// To join instead, a row in the module schema's `_omale_declared (kind, key)`
 /// means managed.
@@ -38,7 +38,7 @@ pub async fn is_managed<M: Module>(
     Ok(row.is_some())
 }
 
-/// Refuse an API edit (update or delete) of a managed resource — call it in
+/// Refuse an API edit (update or delete) of a managed resource; call it in
 /// the handler's transaction before writing. `?` converts into
 /// [`ApiError`] (409 `managed_by_config`); returned as-is, the body also
 /// names the kind and key.

@@ -72,7 +72,7 @@ async fn fired_names(app: &omale::testing::TestApp) -> anyhow::Result<Vec<String
     )
 }
 
-/// `2026-01-15T<h>:<m>:<s>Z` — a winter day, so Paris is UTC+1.
+/// `2026-01-15T<h>:<m>:<s>Z`, a winter day (Paris is UTC+1).
 fn jan15(h: u64, m: u64, s: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_768_435_200 + h * 3600 + m * 60 + s)
 }

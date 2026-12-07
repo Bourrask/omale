@@ -8,7 +8,7 @@ describe("shellIndexHtml", () => {
     assert.match(html, /<html[^>]*\stranslate="no"/);
     assert.match(html, /<meta name="google" content="notranslate" \/>/);
   });
-  it("claims no static language — the runtime sets it from the locale", () => {
+  it("claims no static language: the runtime sets it from the locale", () => {
     assert.doesNotMatch(html, /<html[^>]*\slang=/);
   });
   it("references the entry and its CSS under the base", () => {

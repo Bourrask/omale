@@ -5,7 +5,7 @@
 #   - one Deployment per instance (slice); without `instances` a single one
 #     running every module the binary registers;
 #   - per instance an app Service (product surface, routed by `ingress`) and
-#     an operator Service (operator routes/UI + /metrics — never on the
+#     an operator Service (operator routes/UI + /metrics; never on the
 #     product Ingress; optionally its own `operatorIngress` behind an
 #     oauth2-proxy);
 #   - config: TOML files in a ConfigMap mounted as OMALE_CONFIG_DIR, secrets
@@ -28,7 +28,7 @@ imagePullSecrets: []
 
 # Container command/args. Empty uses the image ENTRYPOINT (omale images run
 # the product binary as ENTRYPOINT). Set `command` when the binary is not the
-# entrypoint — op Jobs reuse it and append `op <module> <name> [k=v…]`.
+# entrypoint: op Jobs reuse it and append `op <module> <name> [k=v…]`.
 command: []
 args: []
 
@@ -45,7 +45,7 @@ modules: []
 # Split deployments: one Deployment + Services per entry, each running a
 # slice of the registered modules from the same image. Registration stays the
 # whole product, so a slice that splits a produce/consume edge must run the
-# event plane over NATS (the binary's choice) — the boot refuses otherwise.
+# event plane over NATS (the binary's choice); the boot refuses otherwise.
 # Per-instance keys override the top-level defaults of the same name
 # (replicaCount, resources, autoscaling, podDisruptionBudget, nodeSelector,
 # tolerations, affinity, topologySpreadConstraints, podAnnotations,
@@ -72,12 +72,12 @@ database:
   existingSecret:
     name: ""
     key: uri
-  # Plain URL — dev/test only; it lands in the pod spec.
+  # Plain URL, dev/test only; it lands in the pod spec.
   url: ""
 
 # OMALE_CREDENTIAL_KEY: module-role passwords derived from this key instead
 # of stored in the database (hardened posture). Rotating it changes every
-# module password on the next boot — restart all instances together.
+# module password on the next boot; restart all instances together.
 credentialKey:
   existingSecret:
     name: ""

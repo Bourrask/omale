@@ -1,6 +1,6 @@
 //! Declared-resources fixture: a toy
-//! `shelf` module with two kinds — `tag` and `list`, a list referencing
-//! tags by key — whose apply emits the module's normal event, plus an
+//! `shelf` module with two kinds (`tag` and `list`, a list referencing
+//! tags by key) whose apply emits the module's normal event, plus an
 //! operator-style route that refuses edits to managed tags. A second module,
 //! `rack`, declares `slot`s referencing shelf lists across modules.
 
@@ -309,7 +309,7 @@ impl Module for Shelf {
         Some(sqlx::migrate!("./migrations_shelf"))
     }
 
-    /// Writes on every start — what a read-only inspection boot (`op config
+    /// Writes on every start: what a read-only inspection boot (`op config
     /// plan`) must never run.
     async fn start(&self, mc: &ModuleCtx<Self>, _ctx: &AppCtx) -> anyhow::Result<()> {
         sqlx::query("INSERT INTO boots DEFAULT VALUES")

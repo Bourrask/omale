@@ -24,7 +24,7 @@ struct Removal {
     exists: bool,
     /// Index of its entry in the run's changes.
     change: usize,
-    /// A product default no longer declared, deleted while untouched — kept
+    /// A product default no longer declared, deleted while untouched, kept
     /// as UI-made when the kind refuses the delete.
     soft: bool,
 }
@@ -76,7 +76,7 @@ impl<'a, M: Module> Reconciler<'a, M> {
         matches!(self.mode, Mode::Plan { .. })
     }
 
-    /// The kinds are called — every mode but the metrics probe's plan.
+    /// The kinds are called: every mode but the metrics probe's plan.
     pub(super) fn execute(&self) -> bool {
         !matches!(self.mode, Mode::Plan { previews: false })
     }
@@ -278,7 +278,7 @@ impl<'a, M: Module> Reconciler<'a, M> {
         let drifted = view.current.get(key) != Some(&st.spec);
         let pruned = view.options.prune || st.prune;
         // A product default no longer declared (dropped from the
-        // code, or `defaults = false`) goes while untouched — it was
+        // code, or `defaults = false`) goes while untouched: it was
         // never anyone's data. Edited, it is orphaned like any other.
         let soft = !pruned && st.origin == ORIGIN_DEFAULTS && !drifted;
         let action = if pruned || soft {
@@ -291,7 +291,7 @@ impl<'a, M: Module> Reconciler<'a, M> {
             notes.push("a product default no longer declared: deleted while untouched".into());
         }
         if self.mode == (Mode::Apply { boot: true }) {
-            notes.push("deferred: a boot apply never removes — run `op config apply`".into());
+            notes.push("deferred: a boot apply never removes; run `op config apply`".into());
         }
         self.removals.push(Removal {
             kind: view.idx,

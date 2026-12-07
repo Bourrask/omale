@@ -11,7 +11,7 @@ use omale::{
     UiSurface,
 };
 
-/// Frontend only — no API routes: the host still mounts the asset route.
+/// Frontend only, no API routes: the host still mounts the asset route.
 struct Panel;
 
 impl Module for Panel {
@@ -117,7 +117,7 @@ impl Module for Ui {
     }
 }
 
-/// No frontend at all — still listed (presence), with `ui: null`.
+/// No frontend at all: still listed (presence), with `ui: null`.
 struct Headless;
 
 impl Module for Headless {
@@ -440,7 +440,7 @@ async fn operator_surface_is_served_only_on_the_operator_listener() -> anyhow::R
     Ok(())
 }
 
-/// Rejects any request carrying `x-bad-token` — an authenticator that
+/// Rejects any request carrying `x-bad-token`: an authenticator that
 /// answers `Invalid` rather than passing.
 struct RejectBadToken;
 

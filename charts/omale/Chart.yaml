@@ -7,7 +7,7 @@ type: application
 # Chart version: bumped with every published change.
 version: 0.1.1
 # The omale framework version the chart is written against. The product image
-# tag is `image.tag` — never this.
+# tag is `image.tag`, never this.
 appVersion: "0.1.0"
 kubeVersion: ">=1.30.0-0"
 keywords:

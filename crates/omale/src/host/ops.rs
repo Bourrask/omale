@@ -36,7 +36,7 @@ impl App {
             .ops
             .iter()
             .find(|o| o.module == module && o.name == name)
-            .ok_or_else(|| anyhow::anyhow!("no op '{module} {name}' — run `op` to list"))?;
+            .ok_or_else(|| anyhow::anyhow!("no op '{module} {name}'; run `op` to list"))?;
         let rt = self
             .runtimes
             .iter()
@@ -54,7 +54,7 @@ impl App {
                 for rt in &self.runtimes {
                     println!("{:<24} schema {}", rt.module_name(), rt.schema());
                 }
-                println!("migrations applied — {} modules", self.runtimes.len());
+                println!("migrations applied: {} modules", self.runtimes.len());
                 Ok(())
             }
             "rotate-credentials" => {
@@ -108,7 +108,7 @@ impl App {
                 Ok(())
             }
             "dlq" => self.run_dlq_op(args).await,
-            _ => anyhow::bail!("no op 'host {name}' — run `op` to list"),
+            _ => anyhow::bail!("no op 'host {name}'; run `op` to list"),
         }
     }
 
@@ -213,7 +213,7 @@ impl App {
             "apply" => {
                 anyhow::ensure!(
                     kind.is_none(),
-                    "apply reconciles whole modules — drop the kind"
+                    "apply reconciles whole modules; drop the kind"
                 );
                 let plan = self.declared_apply(module).await?;
                 println!("{}", plan.render());
@@ -224,7 +224,7 @@ impl App {
                 print!("{}", self.declared_export(module, kind, all).await?);
                 Ok(())
             }
-            _ => anyhow::bail!("no op 'config {name}' — run `op` to list"),
+            _ => anyhow::bail!("no op 'config {name}'; run `op` to list"),
         }
     }
 
@@ -238,7 +238,7 @@ impl App {
         );
         anyhow::ensure!(
             std::env::var("OMALE_CREDENTIAL_KEY").map_or(true, |k| k.is_empty()),
-            "credentials are derived from OMALE_CREDENTIAL_KEY — rotate by \
+            "credentials are derived from OMALE_CREDENTIAL_KEY; rotate by \
              changing the key and restarting every instance together"
         );
         let (database,): (String,) = sqlx::query_as("SELECT current_database()")
@@ -260,7 +260,7 @@ impl App {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        println!("rotated credentials for '{module}' (role {role}) — restart running instances");
+        println!("rotated credentials for '{module}' (role {role}); restart running instances");
         Ok(())
     }
 

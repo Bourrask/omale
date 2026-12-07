@@ -116,7 +116,7 @@ async fn rollback_migrator(
     anyhow::ensure!(
         older.is_empty(),
         "module '{name}': the database has applied migration(s) this binary does not know \
-         at or below its latest ({latest}): {} — not a rollback of this binary's line; refusing",
+         at or below its latest ({latest}): {}, not a rollback of this binary's line; refusing",
         list(&older)
     );
     let pending: Vec<i64> = known
@@ -127,7 +127,7 @@ async fn rollback_migrator(
     anyhow::ensure!(
         pending.is_empty(),
         "module '{name}': the database has applied newer migration(s) ({}) while this \
-         binary's {pending:?} are still pending — refusing to apply them out of order",
+         binary's {pending:?} are still pending; refusing to apply them out of order",
         list(&unknown)
     );
     tracing::warn!(
@@ -312,7 +312,7 @@ async fn refuse_pending(
         .collect();
     anyhow::ensure!(
         pending.is_empty(),
-        "module '{name}' has {} pending migration(s) ({}) — this read-only command \
+        "module '{name}' has {} pending migration(s) ({}); this read-only command \
          inspects a migrated database and runs none; migrate first (`op host migrate`)",
         pending.len(),
         pending.join(", ")

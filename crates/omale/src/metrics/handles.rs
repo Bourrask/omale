@@ -75,7 +75,7 @@ impl GaugeVec {
                 .get_or_create_owned(&label_set(&self.labels, values)),
         )
     }
-    /// Forget every label tuple — a collector recomputing a whole breakdown
+    /// Forget every label tuple. A collector recomputing a whole breakdown
     /// calls this first; a vanished value then does not linger.
     pub fn reset(&self) {
         self.family.clear();
@@ -379,7 +379,7 @@ impl ModuleMetrics {
         )
     }
 
-    /// Run `f` before every scrape and snapshot — the place to set gauges
+    /// Run `f` before every scrape and snapshot: the place to set gauges
     /// computed from the module's OWN schema (queue depth, rows per status).
     /// Collectors run one after another; each gets a few seconds, and an
     /// error or timeout is logged and counted

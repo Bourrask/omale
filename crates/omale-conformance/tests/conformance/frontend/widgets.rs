@@ -209,7 +209,7 @@ async fn widget_state_follows_module_and_own_gate() -> anyhow::Result<()> {
         }
     };
 
-    // dave: nothing held — the paid widget and the premium module lock.
+    // dave: nothing held, the paid widget and the premium module lock.
     let doc = get("dave", "").await;
     let plans = widgets(&doc, "plans");
     assert_eq!(plans["plan-card"], st(None, "enabled"));

@@ -91,8 +91,8 @@ pub fn check_key(key: &str) -> Result<(), String> {
 
 /// A key from a display name, for resources made in a UI: lowercase ASCII
 /// letters and digits, `-` between words, Latin accents transliterated
-/// (`Démo — été` → `demo-ete`), at most 100 characters; `fallback` when
-/// nothing is left. Always a valid [`check_key`] key — pair it with a
+/// (`Démo: été` → `demo-ete`), at most 100 characters; `fallback` when
+/// nothing is left. Always a valid [`check_key`] key; pair it with a
 /// uniqueness suffix (`-2`, `-3`, …) where keys collide.
 pub fn slug(name: &str, fallback: &str) -> String {
     let mut out = String::new();
@@ -173,8 +173,8 @@ mod tests {
     #[test]
     fn slugs_transliterate() {
         assert_eq!(slug("Leads 2026", "x"), "leads-2026");
-        assert_eq!(slug("  Été 2026 — offre!", "x"), "ete-2026-offre");
-        assert_eq!(slug("Démo — été", "x"), "demo-ete");
+        assert_eq!(slug("  Été 2026: offre!", "x"), "ete-2026-offre");
+        assert_eq!(slug("Démo: été", "x"), "demo-ete");
         assert_eq!(slug("Œuvre straße", "x"), "oeuvre-strasse");
         assert_eq!(slug("!!!", "item"), "item");
         assert!(check_key(&slug("Ça marche", "x")).is_ok());

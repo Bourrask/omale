@@ -56,7 +56,7 @@ pub fn build(ui_dir: &str) {
     });
     if !out.join(".vite/manifest.json").is_file() {
         panic!(
-            "the UI build produced no .vite/manifest.json in {} — does vite.config.ts set \
+            "the UI build produced no .vite/manifest.json in {}: does vite.config.ts set \
              build.manifest?",
             out.display()
         );
@@ -72,7 +72,7 @@ pub fn build_surfaces(ui_dir: &str, surfaces: &[&str]) {
     for s in surfaces {
         if !out.join(s).join(".vite/manifest.json").is_file() {
             panic!(
-                "the UI build produced no {s}/.vite/manifest.json in {} — does the build script \
+                "the UI build produced no {s}/.vite/manifest.json in {}: does the build script \
                  run `omale-remote-build {}`?",
                 out.display(),
                 surfaces.join(" ")
@@ -121,7 +121,7 @@ pub fn build_with(ui_dir: &str, args: impl FnOnce(&str) -> Vec<String>) -> PathB
 }
 
 fn env(key: &str) -> String {
-    std::env::var(key).unwrap_or_else(|_| panic!("{key} unset — call from a build script"))
+    std::env::var(key).unwrap_or_else(|_| panic!("{key} unset: call from a build script"))
 }
 
 fn rerun_if_changed(p: &Path) {

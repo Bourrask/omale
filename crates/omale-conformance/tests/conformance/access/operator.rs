@@ -321,7 +321,7 @@ async fn unserved_operator_warning_ignores_root_mounted_operator_routes() -> any
 }
 
 /// Over real sockets: the listener hands the TCP peer to the auth chain and
-/// `Oauth2ProxyAuthenticator::trusted_peers` sees the proxy's address —
+/// `Oauth2ProxyAuthenticator::trusted_peers` sees the proxy's address:
 /// forwarded identity from outside the allowlist is refused, not trusted.
 #[tokio::test]
 async fn trusted_peers_sees_the_real_socket_peer() -> anyhow::Result<()> {

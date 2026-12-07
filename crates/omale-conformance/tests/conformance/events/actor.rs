@@ -17,7 +17,7 @@ impl Event for Noted {
     const NAME: &'static str = "conformance.noted";
 }
 
-/// Staged by the `Noted` consumer — the second hop of a reaction chain.
+/// Staged by the `Noted` consumer: the second hop of a reaction chain.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct Echoed {
     text: String,
@@ -168,7 +168,7 @@ async fn staged_actors(mc: &ModuleCtx<Scribe>) -> anyhow::Result<Vec<(Option<Str
 }
 
 /// The request's subject lands on the outbox row, and every hop of the
-/// reaction chain sees — and re-stamps — the same actor.
+/// reaction chain sees (and re-stamps) the same actor.
 #[tokio::test]
 async fn a_request_stamps_its_subject_through_the_reaction_chain() -> anyhow::Result<()> {
     let app = app().await?;
@@ -235,7 +235,7 @@ async fn blocking_request_work_keeps_the_actor() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Outside a request nobody is the cause: no actor staged, none delivered —
+/// Outside a request nobody is the cause: no actor staged, none delivered,
 /// and a delivery never borrows the delivering task's context.
 #[tokio::test]
 async fn work_outside_a_request_stages_no_actor() -> anyhow::Result<()> {

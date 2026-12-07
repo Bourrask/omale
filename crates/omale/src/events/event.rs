@@ -61,7 +61,7 @@ pub(crate) fn decode_event<E: Event>(
         Ordering::Equal => payload,
         Ordering::Less => E::upcast(stored_version, payload)?,
         Ordering::Greater => anyhow::bail!(
-            "event '{}' stored at v{stored_version} is newer than this binary's v{} — refusing \
+            "event '{}' stored at v{stored_version} is newer than this binary's v{}; refusing \
              to deliver",
             E::NAME,
             E::SCHEMA_VERSION

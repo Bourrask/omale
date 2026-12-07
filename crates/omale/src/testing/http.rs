@@ -8,7 +8,7 @@ use tower::ServiceExt;
 use super::TestApp;
 
 impl TestApp {
-    /// One in-memory HTTP round trip. `subject` sets `X-Debug-Subject` —
+    /// One in-memory HTTP round trip. `subject` sets `X-Debug-Subject`;
     /// pair it with `DevAuthenticator` on the host.
     pub async fn req(
         &self,
@@ -54,7 +54,7 @@ impl TestApp {
     }
 
     /// [`req`](TestApp::req) against the OPERATOR listener's router
-    /// (`Module::operator_routes`, operator UI, operator manifest) — the surface the
+    /// (`Module::operator_routes`, operator UI, operator manifest): the surface the
     /// app listener never serves.
     pub async fn operator_req(
         &self,

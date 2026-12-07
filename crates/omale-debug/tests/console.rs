@@ -155,7 +155,7 @@ async fn assert_overview_and_contracts(router: &axum::Router) {
     assert_eq!(
         boomer["unwired"],
         serde_json::json!([]),
-        "boomer reads its own event — wired; the list is always present: {v}"
+        "boomer reads its own event (wired); the list is always present: {v}"
     );
 }
 
@@ -181,7 +181,7 @@ async fn assert_dead_letter_replays(router: &axum::Router) -> (i64, String) {
     let (_, v) = get_json(router, "/_debug/api/dlq").await;
     assert_eq!(v.as_array().unwrap().len(), 0, "replay cleared the row");
 
-    // Replay re-staged the event — same id, relative subject — into the
+    // Replay re-staged the event (same id, relative subject) into the
     // producing module's outbox and flows through the real pipeline again.
     let (_, outbox) = get_json(router, "/_debug/api/outbox").await;
     let staged = outbox
@@ -258,7 +258,7 @@ async fn injecting_an_event_stages_it_through_the_real_pipeline() -> anyhow::Res
         .expect("injected event visible in the outbox");
     assert_eq!(staged["subject"], "debug.boom");
 
-    // Relay it: the always-failing consumer sends it to the DLQ — the "what
+    // Relay it: the always-failing consumer sends it to the DLQ: the "what
     // happens if this event is sent" answer, end to end.
     app.drain().await?;
     let (_, dlq) = get_json(&router, "/_debug/api/dlq").await;
@@ -283,7 +283,7 @@ async fn injecting_an_event_stages_it_through_the_real_pipeline() -> anyhow::Res
     Ok(())
 }
 
-// A module whose consumer succeeds — for inspecting delivered events.
+// A module whose consumer succeeds, for inspecting delivered events.
 #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 struct Note {
     text: String,
@@ -400,7 +400,7 @@ async fn event_store_streams_and_events_are_inspectable() -> anyhow::Result<()> 
     let app = omale::testing::spawn(
         omale::Host::new()
             .module(Ledgerish)
-            .module(Boomer) // has no event store — must not break the api
+            .module(Boomer) // has no event store; must not break the api
             .authenticator(omale::DevAuthenticator::default())
             .entitlement(omale::Open),
     )

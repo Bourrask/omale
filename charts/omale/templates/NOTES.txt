@@ -1,5 +1,5 @@
 {{- $instances := (include "omale.instances" . | fromYaml).items -}}
-{{ include "omale.fullname" . }} — image {{ include "omale.image" . }}
+{{ include "omale.fullname" . }}: image {{ include "omale.image" . }}
 
 Instances:
 {{- range $instances }}
@@ -28,7 +28,7 @@ Operator surface (never on the product Ingress):
 {{- end }}
   metrics: GET /metrics on the operator port{{ if .Values.metrics.token.existingSecret.name }} with "Authorization: Bearer <token>"{{ end }}
 {{- if not .Values.metrics.token.existingSecret.name }}
-  WARNING: no metrics.token — /metrics answers anyone who reaches the operator port.
+  WARNING: no metrics.token: /metrics answers anyone who reaches the operator port.
 {{- end }}
 {{- else }}
 
@@ -42,5 +42,5 @@ Run an op by hand (same image and env as the server):
 {{- if and (not .Values.database.existingSecret.name) (not .Values.database.url) (not .Values.secret.create) (not .Values.envFrom) }}
 
 WARNING: no database configured (database.existingSecret / database.url, or
-OMALE_DATABASE_URL through envFrom) — the pods will fail to boot.
+OMALE_DATABASE_URL through envFrom); the pods will fail to boot.
 {{- end }}

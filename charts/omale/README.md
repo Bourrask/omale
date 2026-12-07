@@ -26,24 +26,27 @@ dashboard ConfigMap, and op Jobs.
 
 ## The runtime contract
 
-| The binary reads | The chart sets it from |
-|---|---|
-| `OMALE_ADDR`, `OMALE_OPERATOR_ADDR` | `ports.app`, `ports.operator` (`operator.enabled`) |
-| `OMALE_DATABASE_URL` | `database.existingSecret` (key `uri`, what CNPG's `<cluster>-app` Secret holds) or `database.url` |
-| `OMALE_CONFIG_DIR` | `config` — every `*.toml` of the ConfigMap, name order |
-| `OMALE_CONFIG_FILE` | `config` with `mode: file` — the ConfigMap's `00-values.toml` only; `OMALE_CONFIG_DIR` stays the image's |
-| `OMALE_MODULES` | `modules`, or each entry of `instances` |
-| `OMALE_METRICS_TOKEN` | `metrics.token.existingSecret` |
-| `OMALE_CREDENTIAL_KEY` | `credentialKey.existingSecret` |
-| `OMALE_CFG_<MODULE>__<KEY>` | `secretEnv`, `envFrom`, `env` — env beats the TOML files |
-| `OMALE_AUTH*` | `env` — required (`OMALE_AUTH=proxy`) unless the binary fixes its own authenticator (setting one is then a boot error) |
+| The binary reads                    | The chart sets it from                                                                                                |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `OMALE_ADDR`, `OMALE_OPERATOR_ADDR` | `ports.app`, `ports.operator` (`operator.enabled`)                                                                    |
+| `OMALE_DATABASE_URL`                | `database.existingSecret` (key `uri`, what CNPG's `<cluster>-app` Secret holds) or `database.url`                     |
+| `OMALE_CONFIG_DIR`                  | `config`: every `*.toml` of the ConfigMap, name order                                                                 |
+| `OMALE_CONFIG_FILE`                 | `config` with `mode: file`: the ConfigMap's `00-values.toml` only; `OMALE_CONFIG_DIR` stays the image's               |
+| `OMALE_MODULES`                     | `modules`, or each entry of `instances`                                                                               |
+| `OMALE_METRICS_TOKEN`               | `metrics.token.existingSecret`                                                                                        |
+| `OMALE_CREDENTIAL_KEY`              | `credentialKey.existingSecret`                                                                                        |
+| `OMALE_CFG_<MODULE>__<KEY>`         | `secretEnv`, `envFrom`, `env`; env beats the TOML files                                                               |
+| `OMALE_AUTH*`                       | `env`, required (`OMALE_AUTH=proxy`) unless the binary fixes its own authenticator (setting one is then a boot error) |
 
-What each variable means is in [docs/deploying.md](../../docs/deploying.md).
-The database user is the owner connection and needs `CREATEROLE` and
-ownership of the database, not superuser (a CNPG `bootstrap.initdb.owner`
-given `CREATEROLE` via `managed.roles`, or the managed service's main user).
-Pods run as uid 65534 with a read-only root filesystem (`/tmp` is an
-emptyDir), no capabilities and no service-account token.
+[docs/deploying.md](../../docs/deploying.md) explains each variable.
+
+The database user is the owner connection. It needs `CREATEROLE` and ownership
+of the database, not superuser. With CNPG, that is a `bootstrap.initdb.owner`
+given `CREATEROLE` through `managed.roles`. With a managed service, it is the
+main user.
+
+Pods run as uid 65534 with a read-only root filesystem (`/tmp` is an emptyDir),
+no capabilities and no service-account token.
 
 ## Configuration
 

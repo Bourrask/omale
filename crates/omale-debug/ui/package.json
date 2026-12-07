@@ -1,7 +1,7 @@
 {
   "name": "omale-debug-ui",
   "private": true,
-  "description": "React UI for the omale debug console. The crate's build.rs runs `pnpm run build --outfile=$OUT_DIR/ui/app.js` (omale-ui-build) and embeds app.js + app.css via include_str! — no build output in git.",
+  "description": "React UI for the omale debug console. The crate's build.rs runs `pnpm run build --outfile=$OUT_DIR/ui/app.js` (omale-ui-build) and embeds app.js + app.css via include_str!; no build output in git.",
   "scripts": {
     "build": "esbuild src/main.jsx --bundle --minify --jsx=automatic --target=es2020",
     "test": "node --test test/*.test.mjs"

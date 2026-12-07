@@ -64,7 +64,7 @@ pub enum Verdict {
     Abstain,
 }
 
-/// For the operator UI and the debug console — humans, never enforcement.
+/// For the operator UI and the debug console: humans, never enforcement.
 #[derive(Debug, Clone)]
 pub struct StatusLine {
     pub provider: String,

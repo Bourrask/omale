@@ -17,9 +17,9 @@ impl Event for Ping {
 #[derive(Clone, Copy)]
 pub enum Mode {
     Count,
-    /// Always return an error — drives the retry→DLQ path.
+    /// Always return an error; drives the retry→DLQ path.
     AlwaysFail,
-    /// Return `Ack::Rejected` — a domain no-op, never dead-lettered.
+    /// Return `Ack::Rejected`: a domain no-op, never dead-lettered.
     AlwaysReject,
 }
 

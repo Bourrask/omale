@@ -1,32 +1,57 @@
 # omale
 
-A Rust framework for building modular applications — multi-tenant services,
-on-prem or desktop installs — from modules that integrate only through events.
+Large applications get hard to change when every part calls and queries every
+other part. omale is a Rust framework that builds a product from modules which
+only talk through events. No module calls another module's code or reads its
+tables.
 
-A product is a `Host` that lists its `Module`s. Modules never call each other
-or read each other's tables: a producer writes an event in the same
-transaction as its change (an outbox), a relay publishes it, and each
-consumer handles it once in its own transaction (an inbox). Adding or
-removing a module changes no other module's code.
+```
+  POST /orgs/acme/tasks
+          │
+          ▼
+  ┌─────────────── module tasks ───────────────┐
+  │ one transaction:                           │
+  │   INSERT the task      (tasks' own table)  │
+  │   INSERT TaskCreated   (tasks' outbox)     │
+  └────────────────────────────────────────────┘
+          │
+          ▼  relay: reads the outbox, hands the event on
+  ┌─────────────── module stats ───────────────┐
+  │ one transaction:                           │
+  │   UPDATE the count     (stats' own table)  │
+  │   INSERT event id      (stats' inbox)      │
+  └────────────────────────────────────────────┘
+```
 
-What the framework enforces, mostly at compile time or boot:
+New to the vocabulary? [Concepts](docs/concepts.md) defines host, module, event,
+outbox, relay, org and the rest in a few lines each.
 
-- **Events only.** A module emits only events it declares; boot fails when a
-  required consumer has no producer.
-- **Storage isolation.** Each module has its own Postgres schema and role and
-  cannot read another module's schema.
-- **Tenancy.** Org routes refuse non-members before the handler runs; org
-  tables get row-level security that fails closed.
-- **Feature gating (flags, licences, plans, roles).** A host cannot start
-  without a gate posture; modules, routes and nav entries declare the features
-  they need.
-- **Module UIs.** Each module can ship its own frontend; a shell composes them.
+## What the framework guarantees
 
-Also: typed config per module, ops commands, declared resources (config as
-code), OpenAPI from handler types, metrics, tracing and a Helm chart.
+- **Modules only talk through events.** A module can emit only the events it
+  declares. The host refuses to boot when a consumer it needs has no
+  producer.
+- **No event is lost or applied twice.** The event commits with the change that
+  caused it, and each consumer records what it handled. A crash delays an event
+  but never drops it or applies it twice to a module's data.
+- **Each module's data is its own.** Every module has its own Postgres schema
+  and Postgres role. The role has no privileges on any other module's schema.
+- **Customers see only their own org.** Org routes refuse non-members before
+  your handler runs. Postgres itself also filters org tables to the caller's org
+  (row-level security). A query without an org filter returns only the
+  caller's org's rows. A query in a transaction bound to no org raises an
+  error.
+- **Feature access is decided in one place.** Modules declare the features they
+  need, and the host enforces them for every route. `Host::run()` does not
+  exist until `.entitlement(...)` is called. Ungated is `.entitlement(Open)`.
+- **Each module can ship its own UI.** A shell composes the module UIs into one
+  frontend.
 
-**Status: pre-1.0.** The API changes between releases. PostgreSQL only
-(tested on 16).
+Also included: typed config per module, ops commands, module resources kept in
+config files, OpenAPI from handler types, metrics, tracing and a Helm chart.
+
+**Status: pre-1.0.** The API changes between releases. PostgreSQL only (tested
+on 16).
 
 ## Quickstart
 

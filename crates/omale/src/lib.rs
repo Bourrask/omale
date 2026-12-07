@@ -7,12 +7,12 @@
 //!
 //! # Reading order
 //!
-//! 1. [`module`] — the [`Module`] trait, [`ModuleCtx`], [`ModuleTx`], ops;
-//! 2. [`events`] — [`Event`], `contract!`, [`enqueue`], the outbox relay;
-//! 3. [`host`] — [`Host`] and the built [`App`];
-//! 4. [`tenancy`] — [`Subject`], [`OrgScope`]; [`entitlement`] — gates and
+//! 1. [`module`]: the [`Module`] trait, [`ModuleCtx`], [`ModuleTx`], ops;
+//! 2. [`events`]: [`Event`], `contract!`, [`enqueue`], the outbox relay;
+//! 3. [`host`]: [`Host`] and the built [`App`];
+//! 4. [`tenancy`]: [`Subject`], [`OrgScope`]; [`entitlement`]: gates and
 //!    [`Requirements`];
-//! 5. [`frontend`] — module UIs and the per-subject manifest;
+//! 5. [`frontend`]: module UIs and the per-subject manifest;
 //! 6. then by need: [`declared`], [`schedule`], [`metrics`], [`telemetry`],
 //!    `testing` (feature `testing`).
 

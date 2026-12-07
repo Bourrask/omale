@@ -58,7 +58,7 @@ pub(crate) struct UnwiredSchedule {
 
 /// Take the reserved `schedules` key out of a module's config section (the
 /// module's own `Config` never sees it) and apply it to that module's
-/// schedules, validating every spec — code defaults included — at boot.
+/// schedules, validating every spec (code defaults included) at boot.
 pub(crate) fn resolve(
     module: &'static str,
     section: &mut Option<serde_json::Value>,

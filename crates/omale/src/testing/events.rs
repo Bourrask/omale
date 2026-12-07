@@ -24,7 +24,7 @@ pub fn assert_event_schema<E: Event>(dir: impl AsRef<std::path::Path>) -> anyhow
                     "schema of event '{}' changed but SCHEMA_VERSION is still {}.\n\
                      A breaking change must bump SCHEMA_VERSION and override Event::upcast; \
                      a purely additive change (new optional field with #[serde(default)]) may \
-                     keep the version — delete {} and rerun to re-bless.",
+                     keep the version; delete {} and rerun to re-bless.",
                     E::NAME,
                     E::SCHEMA_VERSION,
                     path.display()
@@ -43,16 +43,16 @@ pub fn assert_event_schema<E: Event>(dir: impl AsRef<std::path::Path>) -> anyhow
 }
 
 impl TestApp {
-    /// Inject an event as if published by `source` — runs every subscribed
+    /// Inject an event as if published by `source`: runs every subscribed
     /// consumer transactionally (inbox dedup included). The published name is
     /// resolved to `source`'s namespace, matching the relay. The
-    /// envelope carries no org — see [`Self::deliver_org`] for the
+    /// envelope carries no org; see [`Self::deliver_org`] for the
     /// org-stamped shape an org-bound producer emits.
     pub async fn deliver<E: Event>(&self, source: &str, ev: &E) -> anyhow::Result<()> {
         self.deliver_org(source, None, ev).await
     }
 
-    /// [`Self::deliver`] with an explicit envelope org — what a
+    /// [`Self::deliver`] with an explicit envelope org: what a
     /// producer bound via `OrgScope::tx` / `tx_for_org` stamps. Deliveries
     /// bind it: consumers write under that org's RLS scope.
     pub async fn deliver_org<E: Event>(
@@ -78,7 +78,7 @@ impl TestApp {
             .await
     }
 
-    /// Events currently staged in module outboxes for `E`'s name —
+    /// Events currently staged in module outboxes for `E`'s name;
     /// assert against the outbox, not side effects.
     pub async fn staged<E: Event>(&self) -> anyhow::Result<Vec<E>> {
         let mut out = Vec::new();
@@ -131,7 +131,7 @@ impl TestApp {
         Ok(n)
     }
 
-    /// Run relay passes until every outbox is fully published (bounded) — the
+    /// Run relay passes until every outbox is fully published (bounded): the
     /// deterministic alternative to waiting on the background relays.
     /// Warns about events dead-lettered during the drain, since a test that
     /// only asserts on the happy path would otherwise pass silently.
@@ -179,7 +179,7 @@ impl TestApp {
         anyhow::bail!("drain did not settle: outbox rows still pending after 100 passes")
     }
 
-    /// Deliver a fully-formed envelope (control the event_id, source, etc.) —
+    /// Deliver a fully-formed envelope (control the event_id, source, etc.),
     /// for dedup / exactly-once tests. `Err` means the event could be neither
     /// delivered nor dead-lettered.
     pub async fn deliver_raw(
@@ -209,7 +209,7 @@ impl TestApp {
     }
 
     /// Stage a raw event directly into a module's outbox, controlling subject
-    /// and payload — for relay ordering / DLQ tests.
+    /// and payload, for relay ordering / DLQ tests.
     pub async fn stage_raw(
         &self,
         module: &str,
@@ -235,7 +235,7 @@ impl TestApp {
         self.tick(relay.module, &relay.schema, relay.epoch).await
     }
 
-    /// One relay pass with a caller-chosen epoch — pass a stale one to prove
+    /// One relay pass with a caller-chosen epoch; pass a stale one to prove
     /// the fencing check refuses it.
     pub async fn relay_once_with_epoch(&self, module: &str, epoch: i64) -> anyhow::Result<usize> {
         let relay = self.relay(module);
@@ -306,7 +306,7 @@ impl TestApp {
         Ok(rows)
     }
 
-    /// Count rows in a module outbox — assert the relay drained it.
+    /// Count rows in a module outbox: assert the relay drained it.
     pub async fn outbox_len(&self, module: &str) -> anyhow::Result<i64> {
         let rt = self.runtime(module);
         let (n,): (i64,) = sqlx::query_as(&format!(

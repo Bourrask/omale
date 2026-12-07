@@ -176,7 +176,7 @@ pub(crate) fn agree_shared<'a>(
             match agreed.get(*key) {
                 Some((v, other)) if v != version => anyhow::bail!(
                     "frontend shared dependency conflict on '{key}': module '{other}' pins \
-                     '{v}' but module '{module}' pins '{version}' — shared singletons must \
+                     '{v}' but module '{module}' pins '{version}'; shared singletons must \
                      agree on one exact version"
                 ),
                 Some(_) => {}

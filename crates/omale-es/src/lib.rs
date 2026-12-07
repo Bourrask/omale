@@ -7,7 +7,7 @@ use omale::{Module, ModuleCtx, ModuleTx};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-/// A stream identity, e.g. `org/<id>` — split hot streams (`limits/<org>`
+/// A stream identity, e.g. `org/<id>`. Split hot streams (`limits/<org>`
 /// vs `usage/<org>`) rather than snapshotting one giant one.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StreamId(pub String);
@@ -25,11 +25,11 @@ pub trait Aggregate: Default + Send {
 
     fn fold(&mut self, ev: &Self::Event);
 
-    /// Rewrite a payload stored at an older version into the current shape —
+    /// Rewrite a payload stored at an older version into the current shape:
     /// the store is forever, so chain internally (v1→v2→…→N). The default
     /// refuses: bumping `SCHEMA_VERSION` without an upcaster makes `load`
     /// fail loudly, never misparse. A stored version *newer* than this
-    /// binary's is always a `load` error — old code must not guess.
+    /// binary's is always a `load` error; old code must not guess.
     fn upcast(from: u16, _payload: serde_json::Value) -> anyhow::Result<serde_json::Value> {
         anyhow::bail!(
             "aggregate '{}': no upcaster from v{from} to v{}",
@@ -104,7 +104,7 @@ pub async fn load<A: Aggregate, M: Module>(
             Ordering::Less => A::upcast(stored as u16, payload)?,
             Ordering::Greater => {
                 return Err(EsError::Other(anyhow::anyhow!(
-                    "aggregate '{}' event stored at v{stored} is newer than this binary's v{} — \
+                    "aggregate '{}' event stored at v{stored} is newer than this binary's v{}; \
                      refusing to load",
                     A::KIND,
                     A::SCHEMA_VERSION
@@ -119,7 +119,7 @@ pub async fn load<A: Aggregate, M: Module>(
 }
 
 /// Expected-version append. A `VersionConflict` means someone else appended
-/// first — retry through the decider (`exec` does).
+/// first: retry through the decider (`exec` does).
 pub async fn append<A: Aggregate, M: Module>(
     tx: &mut ModuleTx<'_, M>,
     stream: &StreamId,
@@ -166,7 +166,7 @@ pub type ProjectFuture<'a> =
 ///   model and returns the events to append (empty = idempotent no-op; `Err`
 ///   = a domain rejection surfaced to the caller).
 /// - `project(&mut tx, &events)` runs in the *winning* transaction, alongside
-///   the append — update a read model, `enqueue` published events — so the
+///   the append (update a read model, `enqueue` published events): the
 ///   state change, its projection and its outbox row commit together.
 ///
 /// `project` returns a boxed future (`|tx, events| Box::pin(async move { … })`)

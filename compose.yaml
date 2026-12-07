@@ -13,7 +13,7 @@ services:
       POSTGRES_USER: omale
       POSTGRES_PASSWORD: omale
     ports:
-      # Overridable: the `just db-up` container (omale-pg) also claims 5433 —
+      # Overridable: the `just db-up` container (omale-pg) also claims 5433:
       # stop it, or OMALE_DB_PORT=5434 to run both.
       - "${OMALE_DB_PORT:-5433}:5432"
     volumes:

@@ -49,7 +49,7 @@ impl<S: Send + Sync> FromRequestParts<S> for OrgScope {
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         parts.extensions.get::<OrgScope>().cloned().ok_or_else(|| {
-            tracing::error!("OrgScope extracted on a route outside org_scoped() — unguarded route");
+            tracing::error!("OrgScope extracted on a route outside org_scoped(): unguarded route");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         })
     }

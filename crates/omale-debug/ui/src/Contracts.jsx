@@ -114,7 +114,7 @@ function ContractsTable({ data, names }) {
 }
 
 function ReadCell({ c, list }) {
-  if (!list?.length) return <span className="time">—</span>;
+  if (!list?.length) return <span className="time">-</span>;
   return list.map((s) => (
     <div key={s}><code>{s}</code>{(c.unwired ?? []).includes(s) && <span className="unwired-pill" title="no producer reaches this instance">unwired</span>}</div>
   ));
@@ -135,7 +135,7 @@ function ContractRow({ c, names, open, onToggle }) {
                 </a>
               </div>
             ))
-          : <span className="time">—</span>}
+          : <span className="time">-</span>}
       </td>
       <td><ReadCell c={c} list={c.consumes} /></td>
       <td><ReadCell c={c} list={c.replicates} /></td>

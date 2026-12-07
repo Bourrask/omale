@@ -1,5 +1,5 @@
 # Alternative production image for the reference server: glibc build on
-# debian-slim — no musl in the toolchain, a shell + libc in the runtime.
+# debian-slim: no musl in the toolchain, a shell + libc in the runtime.
 #
 # Build context is the repo:
 #   docker build -f docker/Dockerfile -t omale-example:debian .

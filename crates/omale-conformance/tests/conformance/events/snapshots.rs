@@ -256,7 +256,7 @@ async fn a_snapshot_declared_later_backfills_existing_replicas_once() -> anyhow:
     assert!(swatch_rows(&second).await?.is_empty());
     drop(second);
 
-    // Boot 3: the producer now declares its snapshots — the replica is fed.
+    // Boot 3: the producer now declares its snapshots; the replica is fed.
     let third = omale::testing::spawn_on(host(Palette, true), &url).await?;
     assert_eq!(
         swatch_rows(&third).await?,

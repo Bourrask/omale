@@ -47,7 +47,7 @@ pub(super) async fn replicas(
                         anyhow::bail!(
                             "replica '{consumer}' of '{absolute}' needs a first-boot snapshot \
                              from '{producer}', which is not in this instance's module \
-                             selection — boot an instance whose selection includes both \
+                             selection; boot an instance whose selection includes both \
                              '{producer}' and '{consumer}' once, then this subset can serve"
                         );
                     }

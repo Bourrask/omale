@@ -204,7 +204,7 @@ impl Accumulator<'_> {
         let segs: Vec<&str> = path.split("__").collect();
         anyhow::ensure!(
             !segs[0].eq_ignore_ascii_case(DECLARED_KEY),
-            "{key}: declared resources come from config files, not env — declare them under \
+            "{key}: declared resources come from config files, not env; declare them under \
              [{module}.{DECLARED_KEY}] in a config file"
         );
         let leaf = raw

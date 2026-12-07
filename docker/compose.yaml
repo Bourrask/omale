@@ -1,4 +1,4 @@
-# The other way to run it: the BUILT reference-server image — no cargo, no
+# The other way to run it: the BUILT reference-server image: no cargo, no
 # mounts, no hot reload.
 #
 #   docker compose -f docker/compose.yaml up   (from the repo root)

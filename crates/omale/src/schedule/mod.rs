@@ -57,7 +57,7 @@ impl<M: Module> Schedule<M> {
     }
 
     /// Run every `interval` (whole seconds, at least one), aligned to the
-    /// Unix epoch — `every(5 min)` fires at :00, :05, … UTC. A sub-second
+    /// Unix epoch: `every(5 min)` fires at :00, :05, … UTC. A sub-second
     /// part fails the boot rather than being truncated.
     pub fn every<F, Fut>(name: &'static str, interval: Duration, f: F) -> Self
     where

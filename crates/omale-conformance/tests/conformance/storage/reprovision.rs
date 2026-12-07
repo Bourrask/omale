@@ -37,7 +37,7 @@ async fn a_second_boot_keeps_the_first_boots_module_credentials() -> anyhow::Res
     let (_, second_password) = credentials(&url).await?;
     assert_eq!(
         first_password, second_password,
-        "re-provisioning rotated the module-role password — a running \
+        "re-provisioning rotated the module-role password; a running \
          instance's pools would fail auth on their next fresh connection"
     );
 

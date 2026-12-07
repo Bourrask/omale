@@ -152,7 +152,7 @@ async fn manifest_evaluates_the_gate_per_org() -> anyhow::Result<()> {
     let app = seeded().await?;
     app.deliver("billing", &org_grant("acme")).await?;
 
-    // No org context: per subject — alice holds no grant of her own, but a
+    // No org context: per subject. Alice holds no grant of her own, but a
     // membership in an entitled org counts on subject-level gates (route_gates.rs);
     // bob's only org holds nothing.
     let (status, doc) = app

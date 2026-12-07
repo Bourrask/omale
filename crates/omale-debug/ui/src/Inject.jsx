@@ -184,7 +184,7 @@ function Readers({ contracts, subject }) {
   const readers = readersOf(contracts, subject);
   return (
     <div className="card">
-      <h2>Readers of {subject || "—"}</h2>
+      <h2>Readers of {subject || "-"}</h2>
       <div className="table-wrap">
         <table>
           <tbody>

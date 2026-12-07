@@ -33,7 +33,7 @@ async fn log_relay_retains_rows_and_checkpoints() -> anyhow::Result<()> {
         produce_ping(&mc, n).await?;
     }
     // Drain (not a single tick): an unrelated in-progress transaction
-    // elsewhere in the cluster may fence a pass — the fence is conservative.
+    // elsewhere in the cluster may fence a pass; the fence is conservative.
     app.drain().await?;
 
     assert_eq!(seen(&app).await, 5, "all five delivered");

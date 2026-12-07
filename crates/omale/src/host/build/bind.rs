@@ -406,7 +406,7 @@ fn add_snapshot(
         },
     ) {
         anyhow::bail!(
-            "'{absolute}' has two snapshot declarations ('{}' and '{module}') — \
+            "'{absolute}' has two snapshot declarations ('{}' and '{module}'): \
              one module owns a subject's current truth",
             other.producer
         );

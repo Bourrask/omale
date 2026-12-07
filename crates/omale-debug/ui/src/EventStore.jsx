@@ -78,7 +78,7 @@ function StreamEvents({ module, stream }) {
             <Fragment key={e.version}>
               <tr className="expandable" onClick={() => setOpen(isOpen ? null : e.version)}>
                 <td className="num mono">v{e.version}</td>
-                <td><code>{tag ?? "—"}</code></td>
+                <td><code>{tag ?? "-"}</code></td>
                 <td className="grow"><InlineFields value={body} /></td>
                 <td><span className="time">{fmtTime(e.recorded_at)}</span></td>
               </tr>

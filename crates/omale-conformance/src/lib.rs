@@ -1,8 +1,8 @@
 //! The guarantee suite: omale's enforced rules defended against regression.
 //!
-//! - `tests/conformance/` — one test binary, a module per guarantee, grouped
+//! - `tests/conformance/`: one test binary, a module per guarantee, grouped
 //!   by area (events, storage, host, access, frontend, testing).
-//! - `tests/compile_fail.rs` — trybuild: misuse that must not compile.
+//! - `tests/compile_fail.rs`: trybuild: misuse that must not compile.
 //! - A few binaries of their own, where a test needs its own process:
 //!   `config.rs`, `derived_credentials.rs`, `log_source.rs`,
 //!   `test_databases_kept.rs`, `nats.rs` (feature `nats`).

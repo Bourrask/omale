@@ -20,7 +20,7 @@ fn secs(d: Duration) -> f64 {
     d.as_secs_f64()
 }
 
-/// Claim `slot`; `true` if this caller won it — a fresh claim, or the
+/// Claim `slot`; `true` if this caller won it: a fresh claim, or the
 /// takeover of an abandoned one (unfinished, heartbeat older than
 /// [`STALE_AFTER`]). The row lock of `ON CONFLICT DO UPDATE` makes a
 /// takeover race single-winner: the loser re-checks a fresh heartbeat.
@@ -75,7 +75,7 @@ pub(crate) async fn invoke(s: &Resolved, ctx: &AppCtx) -> anyhow::Result<()> {
 }
 
 /// Claim `slot` and, if won, run it (heartbeating) and record the outcome.
-/// `Ok(true)` when this caller ran it (whatever the handler returned — its
+/// `Ok(true)` when this caller ran it (whatever the handler returned; its
 /// error is recorded on the claim row and logged, not propagated).
 pub(crate) async fn fire(
     pool: &PgPool,
@@ -228,7 +228,7 @@ where
 
 /// The schedule loops of a built app, started by `App::serve` once its
 /// listeners are bound (or by a hand-rolled main via
-/// `App::start_schedules`) — never by `build`.
+/// `App::start_schedules`), never by `build`.
 pub(crate) struct Loops {
     pub(crate) pool: PgPool,
     pub(crate) ctx: AppCtx,
@@ -244,7 +244,7 @@ impl Loops {
 
 /// Spawn one background task per live schedule (serve mode only). Each
 /// sleeps until its next slot, then claims the latest due slot (skipping
-/// any it overran) — so one replica never overlaps a schedule with itself.
+/// any it overran): one replica never overlaps a schedule with itself.
 fn spawn_loops(pool: PgPool, ctx: AppCtx, schedules: Vec<Resolved>, holder: String) {
     for s in schedules {
         if matches!(s.timing, Timing::Off) {

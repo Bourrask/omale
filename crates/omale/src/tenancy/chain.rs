@@ -58,7 +58,7 @@ fn resolve_authenticators(
     if !explicit.is_empty() {
         anyhow::ensure!(
             set.is_empty(),
-            "{} set, but this binary installs its own authenticator — auth is fixed by the \
+            "{} set, but this binary installs its own authenticator; auth is fixed by the \
              binary, not the environment",
             set.join(", ")
         );
@@ -70,7 +70,7 @@ fn resolve_authenticators(
     let mode = match env("OMALE_AUTH") {
         Some(mode) => mode,
         None if release => anyhow::bail!(
-            "OMALE_AUTH is unset — a release build needs it: set OMALE_AUTH=proxy behind \
+            "OMALE_AUTH is unset; a release build needs it: set OMALE_AUTH=proxy behind \
              oauth2-proxy, or install an authenticator in the binary (.authenticator(...))"
         ),
         None => "dev".into(),
@@ -78,7 +78,7 @@ fn resolve_authenticators(
     match mode.as_str() {
         "dev" => dev_authenticator(set, release),
         "proxy" => proxy_authenticator(&env),
-        other => anyhow::bail!("OMALE_AUTH='{other}' — expected 'dev' or 'proxy'"),
+        other => anyhow::bail!("OMALE_AUTH='{other}'; expected 'dev' or 'proxy'"),
     }
 }
 
@@ -94,11 +94,11 @@ fn dev_authenticator(set: Vec<&str>, release: bool) -> anyhow::Result<Vec<Box<dy
         .collect();
     anyhow::ensure!(
         proxy_knobs.is_empty(),
-        "{} set, but auth resolved to dev (debug-build default) — set OMALE_AUTH=proxy",
+        "{} set, but auth resolved to dev (debug-build default); set OMALE_AUTH=proxy",
         proxy_knobs.join(", ")
     );
     tracing::warn!(
-        "auth: dev — X-Debug-Subject picks the identity (default 'dev'); debug builds only"
+        "auth: dev. X-Debug-Subject picks the identity (default 'dev'); debug builds only"
     );
     Ok(vec![Box::new(DevAuthenticator::default())])
 }
@@ -141,7 +141,7 @@ fn log_proxy_enforcement(a: &Oauth2ProxyAuthenticator) {
         return;
     }
     tracing::warn!(
-        "auth: proxy, unenforced — forwarded identity headers are trusted from any \
+        "auth: proxy, unenforced: forwarded identity headers are trusted from any \
          peer; set OMALE_AUTH_TRUSTED_PEERS or OMALE_AUTH_PROXY_SECRET unless the \
          network guarantees only the proxy reaches this listener"
     );
@@ -224,7 +224,7 @@ fn operators_from_env(
         None | Some("false" | "0") => {}
         Some("true" | "1") => operators.by_listener = true,
         Some(other) => {
-            anyhow::bail!("OMALE_AUTH_OPERATOR_BY_LISTENER='{other}' — expected true or false")
+            anyhow::bail!("OMALE_AUTH_OPERATOR_BY_LISTENER='{other}'; expected true or false")
         }
     }
     Ok(())
@@ -238,7 +238,7 @@ fn log_operator_policy(operators: &OperatorPolicy) {
     }
     if operators.by_listener {
         tracing::warn!(
-            "auth: every authenticated subject on the operator listener is an operator — \
+            "auth: every authenticated subject on the operator listener is an operator; \
              whoever can reach that listener is staff; keep it off public networks"
         );
     }

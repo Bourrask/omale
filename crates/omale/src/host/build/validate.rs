@@ -142,7 +142,7 @@ pub(super) fn log_unwired(modules: &[PendingModule], wiring: &Wiring, selection:
     if !lines.is_empty() {
         tracing::info!(
             edges = %lines.join(", "),
-            "optional edges unwired: no producer reaches this instance — dependent \
+            "optional edges unwired: no producer reaches this instance; dependent \
              features stand down"
         );
     }
@@ -248,7 +248,7 @@ impl RequiredEdges<'_> {
             if !self.selection.is_enabled(producer) {
                 anyhow::bail!(
                     "module '{module}' consumes '{event}' produced by '{producer}', which is \
-                     not in this instance's module selection — cross-instance delivery \
+                     not in this instance's module selection; cross-instance delivery \
                      needs the event plane over NATS (feature \"nats\", Host::nats(...))"
                 );
             }
@@ -292,12 +292,12 @@ fn untrusted_reason(
 ) -> Option<&'static str> {
     match trust {
         Trust::Authorities if !host.authorities.contains(&module) => Some(
-            "produces an authority record but is not in .authorities([...]) — \
+            "produces an authority record but is not in .authorities([...]); \
              its records will be rejected everywhere",
         ),
         Trust::Directory if host.directory != Some(module) => Some(
             "produces a directory record but is not the declared \
-             .directory(...) — its records will be rejected everywhere",
+             .directory(...); its records will be rejected everywhere",
         ),
         _ => None,
     }

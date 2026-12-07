@@ -29,7 +29,7 @@ pub enum ScheduleState {
 
 /// `due` is the latest slot that should have
 /// started by now (slot instant plus a grace period in the past), `None`
-/// for timing `off`; `boot` is when this host started — a slot due before
+/// for timing `off`; `boot` is when this host started; a slot due before
 /// it is not held against the schedule (a first deploy starts from the
 /// next slot, and catch-up covers the rest).
 pub fn schedule_state(

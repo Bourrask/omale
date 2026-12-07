@@ -25,7 +25,7 @@ pub struct TestApp {
 }
 
 /// Build the host against a fresh database. The caller supplies a fully
-/// declared `Host<Gated>` (posture and all) — tests exercise the same
+/// declared `Host<Gated>` (posture and all); tests exercise the same
 /// composition surface as production `main`s.
 pub async fn spawn(host: Host<Gated>) -> anyhow::Result<TestApp> {
     let operator = operator_url();
@@ -63,7 +63,7 @@ pub async fn spawn(host: Host<Gated>) -> anyhow::Result<TestApp> {
 }
 
 /// Boot a SERVING instance (background relays on, schedules off, small
-/// pools) against an existing test database — for relay lease and
+/// pools) against an existing test database, for relay lease and
 /// hand-over tests, which need real contending relays. `ttl` / `renew_every`
 /// shorten the relay lease timing (serving defaults: 30s / 10s). Call
 /// [`App::stop_relays`] before dropping it.
@@ -82,7 +82,7 @@ pub async fn spawn_serving_on(
         .await
 }
 
-/// Build the host against an existing database — for multi-boot tests
+/// Build the host against an existing database, for multi-boot tests
 /// (reprovisioning, replica bootstrap, upgrade paths). Get the first boot's
 /// url from [`TestApp::database_url`].
 pub async fn spawn_on(host: Host<Gated>, database_url: &str) -> anyhow::Result<TestApp> {
@@ -134,7 +134,7 @@ impl TestApp {
         }
     }
 
-    /// This app's database url — pass to [`spawn_on`] to boot a second host
+    /// This app's database url; pass to [`spawn_on`] to boot a second host
     /// on the same database. Holding it keeps the database alive (see
     /// [`TestDbUrl`]).
     pub fn database_url(&self) -> TestDbUrl {
@@ -158,7 +158,7 @@ impl TestApp {
             .clone()
     }
 
-    /// Rebuild a module's typed `ModuleCtx` — for exercising `omale-es` and
+    /// Rebuild a module's typed `ModuleCtx`, for exercising `omale-es` and
     /// other module-facing APIs directly.
     pub fn module_ctx<M: Module>(&self, module: &str) -> ModuleCtx<M> {
         ModuleCtx::<M>::__from_runtime(self.runtime(module))
@@ -174,7 +174,7 @@ impl TestApp {
         self.app.run_op(module, name, args).await
     }
 
-    /// Run one declared schedule's handler now, deterministically — no slot
+    /// Run one declared schedule's handler now, deterministically: no slot
     /// claim, whatever its timing (an `off` schedule runs too). The test host
     /// never runs schedules on its own.
     pub async fn run_schedule(&self, module: &str, name: &str) -> anyhow::Result<()> {
@@ -237,14 +237,14 @@ impl TestApp {
     }
 
     /// Run SQL as a module's own Postgres role (no org bound). `Err` means the
-    /// database refused it — used to prove cross-schema isolation.
+    /// database refused it. Used to prove cross-schema isolation.
     pub async fn as_module(&self, module: &str, sql: &str) -> anyhow::Result<u64> {
         let rt = self.runtime(module);
         let res = sqlx::query(sql).execute(rt.pool()).await?;
         Ok(res.rows_affected())
     }
 
-    /// Run SQL as a module's role with an org bound in the session — used to
+    /// Run SQL as a module's role with an org bound in the session, used to
     /// prove RLS `WITH CHECK` rejects a cross-org write.
     pub async fn as_module_org(&self, module: &str, org: &str, sql: &str) -> anyhow::Result<u64> {
         let rt = self.runtime(module);
@@ -258,7 +258,7 @@ impl TestApp {
         Ok(res.rows_affected())
     }
 
-    /// Seed the host membership view directly — the fake directory.
+    /// Seed the host membership view directly: the fake directory.
     pub async fn seed_membership(
         &self,
         org: &str,

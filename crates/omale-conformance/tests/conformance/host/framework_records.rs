@@ -62,7 +62,7 @@ fn every_framework_record_is_folded_by_the_host() {
         .collect();
     assert!(
         unfolded.is_empty(),
-        "the framework defines records no host fold reads: {unfolded:?} — they belong to the \
+        "the framework defines records no host fold reads: {unfolded:?}; they belong to the \
          module catalogue's own records crate (declare their trust with Event::TRUST)"
     );
 }

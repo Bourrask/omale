@@ -99,7 +99,7 @@ impl Nav {
     }
 
     /// The feature this entry needs on top of its module's gate (as
-    /// `Module::nav_requires`, which may name it instead — not both).
+    /// `Module::nav_requires`, which may name it instead, not both).
     pub fn requires(mut self, requirements: Requirements) -> Self {
         self.requires = Some(requirements);
         self
@@ -196,7 +196,7 @@ pub(crate) fn validate_nav(
         let p = n.path;
         let Some(kind) = n.surface else {
             anyhow::bail!(
-                "module '{module}' nav '{p}': Nav::page is a child — attach it with Nav::child \
+                "module '{module}' nav '{p}': Nav::page is a child; attach it with Nav::child \
                  to a Nav::user / Nav::operator entry"
             );
         };

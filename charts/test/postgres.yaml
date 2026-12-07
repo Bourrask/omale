@@ -1,4 +1,4 @@
-# Throwaway Postgres for the chart e2e test only — the chart never ships a
+# Throwaway Postgres for the chart e2e test only; the chart never ships a
 # database (use CNPG or a managed one). Superuser, no volume.
 apiVersion: apps/v1
 kind: Deployment

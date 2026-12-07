@@ -77,7 +77,7 @@ pub fn run(program: &str, dir: &Path, args: &[&str]) {
         .status()
         .unwrap_or_else(|e| {
             panic!(
-                "building the UI in {} needs Node.js + pnpm on PATH ({program}: {e}) — run \
+                "building the UI in {} needs Node.js + pnpm on PATH ({program}: {e}); run \
                  `corepack enable` (the pinned version is the workspace package.json's \
                  packageManager)",
                 dir.display()

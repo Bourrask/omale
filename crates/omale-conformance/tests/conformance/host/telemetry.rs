@@ -18,7 +18,7 @@ impl Event for Noted {
     const NAME: &'static str = "conformance.noted";
 }
 
-/// Staged by the `Noted` consumer — the second hop.
+/// Staged by the `Noted` consumer: the second hop.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct Echoed {
     text: String,

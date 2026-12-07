@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-// v2 of an event whose v1 had no `currency` — the upcaster fills the
+// v2 of an event whose v1 had no `currency`: the upcaster fills the
 // historic default, chaining from v1.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct PriceSet {

@@ -113,13 +113,13 @@ pub(super) fn selection(
         Some(list) => {
             anyhow::ensure!(
                 !list.is_empty(),
-                "empty module selection — list at least one of: {}",
+                "empty module selection: list at least one of: {}",
                 module_names.join(", ")
             );
             for name in &list {
                 anyhow::ensure!(
                     module_names.contains(&name.as_str()),
-                    "unknown module '{name}' in selection — registered: {}",
+                    "unknown module '{name}' in selection; registered: {}",
                     module_names.join(", ")
                 );
             }

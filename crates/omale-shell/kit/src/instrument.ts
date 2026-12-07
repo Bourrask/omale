@@ -134,7 +134,7 @@ export function track(
   events: EventBus = globalBus(),
 ): boolean {
   if (!EVENT_NAME.test(name)) {
-    console.warn(`track: '${name}' is not a snake_case event name — dropped`);
+    console.warn(`track: '${name}' is not a snake_case event name, dropped`);
     return false;
   }
   const props: TrackEvent["properties"] = {};

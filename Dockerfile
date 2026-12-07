@@ -1,5 +1,5 @@
 # Production image for the reference server (examples/basic): static musl
-# build, runs FROM scratch. The framework itself is a library — this image
+# build, runs FROM scratch. The framework itself is a library; this image
 # exists as the deployable-artifact reference for products built on it.
 #
 # Build context is this repo:

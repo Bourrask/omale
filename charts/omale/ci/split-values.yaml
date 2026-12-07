@@ -2,7 +2,7 @@
 # (OMALE_MODULES). The app Ingress routes each module's path prefix to the
 # instance that serves it. A slice that splits a produce/consume edge must
 # run the event plane over NATS (the binary's choice; the boot refuses
-# otherwise) — here the NATS URL is plain env for the binary to read.
+# otherwise); here the NATS URL is plain env for the binary to read.
 image:
   repository: registry.example.com/acme/app
   tag: "1.4.2"

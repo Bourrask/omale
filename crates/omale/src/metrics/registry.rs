@@ -229,7 +229,7 @@ impl HostMetrics {
         let _ = self.inner.token.set(token.filter(|t| !t.is_empty()));
     }
 
-    /// The OpenMetrics text exposition, collectors run first — exactly what
+    /// The OpenMetrics text exposition, collectors run first: exactly what
     /// the operator listener's `/metrics` answers.
     pub async fn render(&self) -> anyhow::Result<String> {
         let _guard = self.inner.scrape.lock().await;

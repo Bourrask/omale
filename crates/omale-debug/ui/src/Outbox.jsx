@@ -20,7 +20,7 @@ export function Outbox({ live }) {
       {error && <ApiError error={error} />}
       <ModuleFilter modules={names} value={mod} onChange={setMod} />
       <Table
-        empty="empty — everything relayed"
+        empty="empty: everything relayed"
         cols={[
           { h: "module", cell: (r) => <ModChip modules={names} name={r.module} /> },
           { h: "seq", num: true, cell: (r) => r.seq },
@@ -41,7 +41,7 @@ export function Outbox({ live }) {
   );
 }
 
-// Who acknowledged this event, and how — plus declared consumers that have
+// Who acknowledged this event, and how, plus declared consumers that have
 // not seen it (never arrived / not yet relayed).
 function EventFate({ eventId, consumers, names }) {
   const { data, error } = useApi(`/event/${eventId}`, false);

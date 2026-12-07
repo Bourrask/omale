@@ -44,8 +44,8 @@ impl<'a, M: Module> PrepareCx<'a, M> {
         }
     }
 
-    /// Read a file named relative to the declaring file — templates,
-    /// bodies. The content becomes part of the prepared spec, so `plan`
+    /// Read a file named relative to the declaring file (templates,
+    /// bodies). The content becomes part of the prepared spec: `plan`
     /// sees a changed file as a changed resource.
     pub fn read_to_string(&self, rel: &str) -> Result<String, String> {
         let path = self.path(rel);
@@ -113,7 +113,7 @@ pub trait Kind<M: Module>: Send + Sync + 'static {
 
     /// Modules this kind's references may name although the product does
     /// not compose them (optional wiring: such a reference stands down). A
-    /// reference into any other absent module fails the boot — a typo like
+    /// reference into any other absent module fails the boot: a typo like
     /// `cmr:list/x` must not pass as "not composed".
     fn optional_targets(&self) -> &'static [&'static str] {
         &[]
@@ -142,7 +142,7 @@ pub trait Kind<M: Module>: Send + Sync + 'static {
         spec: &Self::Spec,
     ) -> anyhow::Result<()>;
 
-    /// Also used to adopt a UI-made resource — always, even when it already
+    /// Also used to adopt a UI-made resource, always, even when it already
     /// matches, to set module-side state tied to being declared.
     async fn update(
         &self,

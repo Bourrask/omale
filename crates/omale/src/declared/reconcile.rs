@@ -19,11 +19,11 @@ use crate::module::{Module, ModuleCtx, ModuleRuntime, ModuleTx};
 pub(crate) enum Mode {
     /// Compute, roll back. With `previews`, every change also runs against
     /// the database (in a savepoint: failures are reported, not raised) and
-    /// the kinds' dry runs add notes — `op config plan`. Without, only the
+    /// the kinds' dry runs add notes (`op config plan`). Without, only the
     /// diff (the metrics probe).
     Plan { previews: bool },
     /// Reconcile. `boot`: the apply every serving boot runs with `[host]
-    /// apply_declared = "boot"` — it never removes (no orphan, no delete:
+    /// apply_declared = "boot"`: it never removes (no orphan, no delete:
     /// the booting replica may see stale or missing files), and stands down
     /// when the config is missing or older than the last applied.
     Apply { boot: bool },
@@ -197,7 +197,7 @@ async fn standing<M: Module>(
         return Ok(Standing::Refuse(
             StoodDown(format!(
                 "no config declares anything for module '{module}' while {from_files} of its \
-                 resources are managed from config files (config missing?) — left alone; \
+                 resources are managed from config files (config missing?), left alone; \
                  `op config plan` shows the difference"
             ))
             .into(),
@@ -213,7 +213,7 @@ async fn standing<M: Module>(
         if db > files && mode != Mode::Defaults {
             let msg = format!(
                 "module '{module}': the config files are generation {files}, the database \
-                 was last applied from generation {db} — an apply refuses to go back (raise \
+                 was last applied from generation {db}; an apply refuses to go back (raise \
                  [host] declared_generation)"
             );
             match mode {

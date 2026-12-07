@@ -18,7 +18,7 @@ async fn managed_count(app: &omale::testing::TestApp, key: &str) -> anyhow::Resu
     Ok(n)
 }
 
-/// A boot apply acts on whatever files the booting replica sees — an old pod
+/// A boot apply acts on whatever files the booting replica sees: an old pod
 /// in a rolling deploy, a ConfigMap mounted at the wrong path. It never
 /// deletes or orphans: removals wait for an explicit `op config apply`.
 #[tokio::test]

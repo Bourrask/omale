@@ -47,7 +47,7 @@ pub struct Change {
     /// Kind previews and stand-down notes.
     pub notes: Vec<String>,
     /// What an update (or an adopt that changes the row) rewrites, field by
-    /// field — for drift, what the apply overwrites.
+    /// field; for drift, what the apply overwrites.
     pub diff: Vec<FieldChange>,
     /// `plan` runs every change against the database (rolled back): this
     /// one would fail there, with this error (a name clash, a row in use).

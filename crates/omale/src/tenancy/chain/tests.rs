@@ -207,7 +207,7 @@ async fn operator_by_listener_promotes_only_there_and_only_the_authenticated() {
     assert_eq!(is_operator(&chain, &op).await, Some(true));
     let app = on_listener(Listener::App, &[USER]);
     assert_eq!(is_operator(&chain, &app).await, Some(false));
-    // No identity: nothing to promote — still anonymous.
+    // No identity: nothing to promote, still anonymous.
     let anon = on_listener(Listener::Operator, &[]);
     assert_eq!(is_operator(&chain, &anon).await, None);
 

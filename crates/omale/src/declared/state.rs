@@ -14,12 +14,12 @@ use crate::module::ModuleRuntime;
 
 pub(crate) struct DeclaredState {
     modules: Vec<DeclaredModule>,
-    /// Registered module ids (the product) — references into anything
+    /// Registered module ids (the product); references into anything
     /// else stand down.
     product: HashSet<String>,
     /// `[host] declared_generation`: the config's generation, when set.
     generation: Option<i64>,
-    /// Per module: whether its last apply (boot, defaults or op) failed —
+    /// Per module: whether its last apply (boot, defaults or op) failed:
     /// `omale_declared_apply_failed`.
     failed: std::sync::Mutex<BTreeMap<&'static str, bool>>,
 }
@@ -208,7 +208,7 @@ impl DeclaredState {
             .collect()
     }
 
-    /// Every kind's counts — a plan without previews, rolled back.
+    /// Every kind's counts: a plan without previews, rolled back.
     pub(crate) async fn probe(&self) -> anyhow::Result<Vec<KindStat>> {
         let mut out = Vec::new();
         for d in &self.modules {
@@ -251,7 +251,7 @@ fn log_boot_failure(module: &str, e: &anyhow::Error) {
     tracing::error!(
         module,
         error = %format!("{e:#}"),
-        "declared resources: applying at boot failed — module rolled back, \
+        "declared resources: applying at boot failed; module rolled back, \
          serving on; `op config plan` shows what fails"
     );
 }

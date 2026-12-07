@@ -66,7 +66,7 @@ impl Bundle {
         anyhow::ensure!(
             self.main_entry_url.is_some(),
             "{module}: embedded ui/dist has no resolvable 'main' entry in \
-             .vite/manifest.json — rebuild its UI (with @omale/shell-kit/vite)"
+             .vite/manifest.json; rebuild its UI (with @omale/shell-kit/vite)"
         );
         for spec in [
             "react",
@@ -76,7 +76,7 @@ impl Bundle {
         ] {
             anyhow::ensure!(
                 self.imports.contains_key(spec),
-                "{module}: embedded ui/dist has no vendor entry for '{spec}' — rebuild its UI \
+                "{module}: embedded ui/dist has no vendor entry for '{spec}'; rebuild its UI \
                  (with @omale/shell-kit/vite)"
             );
         }
