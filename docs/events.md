@@ -22,11 +22,13 @@ impl Event for TaskCreated {
 }
 ```
 
-On the wire the host prefixes the name with the producer's id
-(`tasks.task.created`); names starting with `omale.` are shared and not
-prefixed. Give each event one producer, and put events other modules
-consume in a small crate of their own, so consumers depend on the record, not
-on the producer.
+Step 2. Let `tasks` [produce](concepts.md#producer-and-consumer) it. This takes
+two declarations:
+
+- `impl Produces<TaskCreated> for Tasks {}` lets the module call `enqueue` for
+  `TaskCreated`. The compiler checks it.
+- `contract! { produces: [TaskCreated], }` in its `Module` impl tells the host
+  at boot, which checks that every consumer has a producer.
 
 Then, in `create_task`, between the insert and the commit:
 

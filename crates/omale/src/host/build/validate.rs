@@ -150,8 +150,8 @@ pub(super) fn log_unwired(modules: &[PendingModule], wiring: &Wiring, selection:
 
 pub(super) struct ContractGraph {
     pub(super) contracts: Vec<ContractSummary>,
-    /// event name → producing module, for namespaced name resolution. An
-    /// event has exactly one producer in a host.
+    /// event name → producing module, for namespaced name resolution. A
+    /// domain event has exactly one producer in a host.
     pub(super) producer_of: HashMap<&'static str, &'static str>,
 }
 
@@ -168,7 +168,22 @@ pub(super) fn contract_graph(
     for m in &host.modules {
         produced.extend(m.produces.iter().copied());
         for name in &m.produces {
-            producer_of.insert(name, m.name);
+            match producer_of.insert(name, m.name) {
+                // Shared records are not namespaced, and trust guards who
+                // may publish them.
+                Some(other) if other != m.name && !name.starts_with("omale.") => {
+                    let (a, b) = if other < m.name {
+                        (other, m.name)
+                    } else {
+                        (m.name, other)
+                    };
+                    anyhow::bail!(
+                        "event name '{name}' is produced by both '{a}' and '{b}': event names \
+                         must be unique in a host (rename one, e.g. 'book.created')"
+                    );
+                }
+                _ => {}
+            }
         }
         contracts.push(contract_summary(m, wiring));
     }
