@@ -151,7 +151,7 @@ pub(super) fn log_unwired(modules: &[PendingModule], wiring: &Wiring, selection:
 pub(super) struct ContractGraph {
     pub(super) contracts: Vec<ContractSummary>,
     /// event name → producing module, for namespaced name resolution. An
-    /// event has exactly one producer in a profile.
+    /// event has exactly one producer in a host.
     pub(super) producer_of: HashMap<&'static str, &'static str>,
 }
 
@@ -233,8 +233,9 @@ impl RequiredEdges<'_> {
     fn check(&self, module: &str, event: &str) -> anyhow::Result<()> {
         if !self.produced.contains(event) && !self.external_names.contains(event) {
             anyhow::bail!(
-                "module '{module}' requires '{event}' but nothing in this profile produces it \
-                 (declare a producer module or .external(...))"
+                "module '{module}' consumes '{event}', but no module composed in this host \
+                 produces it: add the producing module (.module(...)) or declare it external \
+                 (.external(...))"
             );
         }
         // The in-process bus cannot reach a module running in another

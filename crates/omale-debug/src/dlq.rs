@@ -68,7 +68,7 @@ pub(crate) async fn api_replay(
     let schema = c.schema_of(&source).ok_or_else(|| {
         fail(
             axum::http::StatusCode::CONFLICT,
-            format!("producing module '{source}' is not part of this profile"),
+            format!("producing module '{source}' is not composed in this host"),
         )
     })?;
     // The DLQ records the absolute subject, the outbox the module-relative

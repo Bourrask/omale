@@ -242,7 +242,7 @@ async fn cap_bounds_grants_in_the_combiner() {
 
 #[tokio::test]
 async fn required_consumer_without_producer_refuses_to_build() {
-    // A required consumer whose producer is absent from the profile is
+    // A required consumer whose producer is not composed in the host is
     // a refused build, not a silent no-op.
     use omale::{contract, Ack, Consumes, Module, ModuleTx};
 
@@ -279,7 +279,12 @@ async fn required_consumer_without_producer_refuses_to_build() {
         Ok(_) => panic!("must refuse to start"),
         Err(e) => e,
     };
-    assert!(err.to_string().contains("phantom.event"), "got: {err}");
+    assert_eq!(
+        err.to_string(),
+        "module 'orphan' consumes 'phantom.event', but no module composed in this host \
+         produces it: add the producing module (.module(...)) or declare it external \
+         (.external(...))"
+    );
 }
 
 #[tokio::test]

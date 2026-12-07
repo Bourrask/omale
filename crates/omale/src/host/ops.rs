@@ -179,7 +179,7 @@ impl App {
     async fn rotate_credentials(&self, module: &str) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.runtimes.iter().any(|rt| rt.module_name() == module),
-            "no module '{module}' in this profile"
+            "no module '{module}' composed in this host"
         );
         anyhow::ensure!(
             std::env::var("OMALE_CREDENTIAL_KEY").map_or(true, |k| k.is_empty()),

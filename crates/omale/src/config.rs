@@ -70,7 +70,7 @@ impl ConfigDoc {
 }
 
 /// A file section naming no registered module only warns, because one file
-/// legitimately serves several profiles of a product; a `.config_value` naming
+/// legitimately serves several binaries of a product; a `.config_value` naming
 /// one fails, because that is a typo in code.
 pub(crate) fn resolve(src: Sources<'_>, registered: &[&'static str]) -> anyhow::Result<Resolved> {
     let mut modules: Vec<&'static str> = registered.to_vec();
@@ -161,7 +161,7 @@ impl Accumulator<'_> {
             toml::from_str(&text).map_err(|e| anyhow::anyhow!("{origin}: {e}"))?;
         for (key, value) in table {
             let Some(module) = self.modules.iter().find(|m| **m == key) else {
-                tracing::warn!(section = %key, "config section matches no module in this profile");
+                tracing::warn!(section = %key, "config section matches no module composed in this host");
                 return Ok(());
             };
             let mut json = serde_json::to_value(value)?;
@@ -197,8 +197,8 @@ impl Accumulator<'_> {
         };
         let Some(module) = self.modules.iter().find(|m| env_segment(m) == module_seg) else {
             // Env is process-global; a var may target a module of another
-            // profile sharing the environment.
-            tracing::warn!(var = %key, "config env var matches no module in this profile");
+            // binary sharing the environment.
+            tracing::warn!(var = %key, "config env var matches no module composed in this host");
             return Ok(());
         };
         let segs: Vec<&str> = path.split("__").collect();
