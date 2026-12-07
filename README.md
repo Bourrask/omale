@@ -200,18 +200,6 @@ for desktop and standalone installs
 
 API reference: `cargo doc -p omale --open`.
 
-## Crates
-
-| Crate | What it is |
-|---|---|
-| `omale` | The framework: `Host`, `Module`, events and relay, tenancy, entitlement, config, ops, metrics, telemetry, test host (feature `testing`), NATS transport (feature `nats`), OpenTelemetry export (feature `otel`). |
-| `omale-es` | Event-sourced modules: aggregate store, expected-version append, conflict retry, projections in the same transaction. |
-| `omale-shell` | The default frontend shell, and `@omale/shell-kit` to build your own. |
-| `omale-ui-build` | Build-script helper: builds a crate's UI with pnpm into `OUT_DIR` for embedding. |
-| `omale-debug` | Dev-only console over outboxes, inboxes and dead letters, served on the operator listener. |
-| `omale-conformance` | The guarantee suite, including compile-fail tests for misuse that must not compile. |
-| `examples/basic` | The quickstart example: a migration, an org-scoped route, an event loop, a directory, an operator route, a gated module. |
-
 ## Contributing and license
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under either of

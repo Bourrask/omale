@@ -59,7 +59,11 @@ async fn creating_a_task_counts_it() -> anyhow::Result<()> {
 - Install `DevAuthenticator` explicitly. `req(method, path, subject, body)`
   sends the subject as `X-Debug-Subject`; `req_headers` sends any headers;
   `operator_req` targets the operator listener.
-- `seed_membership(org, subject, role)` stands in for a directory module.
+- `seed_membership(org, subject, role)` writes the host's membership table
+  directly, so it needs no directory composed. Modules that replicate
+  `MembershipChanged` never see it: deliver the record instead, from a
+  declared directory (`.module(StandIn("members")).directory("members")`
+  will do), since the host ignores it from any other module.
 
 ## Driving delivery
 

@@ -1,14 +1,22 @@
 # Writing a module
 
-A module is a type implementing `omale::Module`. It owns a Postgres schema,
-an HTTP surface, a config section and a set of ops. This page builds a small
-`tasks` module; [`examples/basic`](../examples/basic/src/lib.rs) is a
-complete product built the same way.
+This page builds a `tasks` [module](concepts.md#module) with a table, an
+org-scoped route, a config section and an op, then runs it in a host.
+[`examples/basic`](../examples/basic/src/lib.rs) is a complete product built the
+same way. The crate needs these dependencies:
 
-Dependencies: `omale`, `anyhow`, `async-trait`, `axum` 0.8, `schemars` 0.9,
-`serde`, `sqlx` 0.8 (`postgres`, `macros`, `migrate`), `tokio`. Route with
-omale's re-exports (`omale::{get, post, ApiRouter}`), never with `aide`
-directly, or the routes miss the merged OpenAPI document.
+```toml
+[dependencies]
+omale = { path = "../omale/crates/omale" } # or a git dependency on this repository
+anyhow = "1"
+async-trait = "0.1"
+axum = "0.8"
+schemars = { version = "0.9", features = ["uuid1"] }
+serde = { version = "1", features = ["derive"] }
+sqlx = { version = "0.8", features = ["postgres", "macros", "migrate", "uuid"] }
+tokio = { version = "1", features = ["full"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+```
 
 ## 1. Declare the module
 
@@ -19,6 +27,7 @@ use omale::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 pub struct Tasks;
 
@@ -58,13 +67,12 @@ config section, its ops and its URL prefix. Every other method has a default.
 
 ## 2. Add a migration
 
-`sqlx::migrate!("./migrations")` embeds plain SQL files, here a
-`0001_tasks.sql` creating `tasks (id, org_id TEXT NOT NULL, title, done,
-created_at)` with unqualified names. At boot the host creates the module's
-schema and a role pinned to it, then runs the migrations as that role under
-an advisory lock, so replicas apply them once. A binary boots on newer
-migrations than its own (a rollback: expand before you contract), but refuses
-an unknown one below its latest. `org_tables` gets row-level security
+Put plain SQL files in `migrations/`, with unqualified table names. Here
+`0001_tasks.sql` creates
+`tasks (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), org_id TEXT NOT NULL, title, done, created_at)`.
+At boot the host creates the module's schema and runs the files there. Listing
+`tasks` in `org_tables` turns on row-level security: a query only sees rows
+of the caller's [org](concepts.md#org)
 ([Tenancy and auth](tenancy-and-auth.md#row-level-security)).
 
 ## 3. Write a route
@@ -79,7 +87,7 @@ async fn create_task(
         return Err(ApiError::bad_request("title_too_long"));
     }
     let mut tx = scope.tx(&mc).await?;
-    let (id,): (i64,) =
+    let (id,): (Uuid,) =
         sqlx::query_as("INSERT INTO tasks (org_id, title) VALUES ($1, $2) RETURNING id")
             .bind(&scope.org().0)
             .bind(&body.title)
