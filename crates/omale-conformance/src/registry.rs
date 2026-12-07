@@ -3,7 +3,8 @@
 //! deployment where names already exist.
 
 use omale::{
-    contract, enqueue, AppCtx, Event, Module, ModuleCtx, ModuleTx, Produces, Replicates, Snapshots,
+    contract, enqueue, AppCtx, Event, Module, ModuleCtx, ModuleTx, Produces, Replicates, Snapshot,
+    Snapshots,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -25,13 +26,16 @@ impl Produces<NameSet> for Registry {}
 
 #[async_trait::async_trait]
 impl Snapshots<NameSet> for Registry {
-    async fn snapshot(&self, tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Vec<NameSet>> {
+    async fn snapshot(
+        &self,
+        tx: &mut ModuleTx<'_, Self>,
+    ) -> anyhow::Result<Vec<Snapshot<NameSet>>> {
         let rows: Vec<(String, String)> = sqlx::query_as("SELECT key, value FROM names")
             .fetch_all(tx.conn())
             .await?;
         Ok(rows
             .into_iter()
-            .map(|(key, value)| NameSet { key, value })
+            .map(|(key, value)| NameSet { key, value }.into())
             .collect())
     }
 }

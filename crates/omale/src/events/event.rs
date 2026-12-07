@@ -139,7 +139,36 @@ pub trait Replicates<E: Event>: Module + Sized {
 /// without retaining the event history.
 #[async_trait::async_trait]
 pub trait Snapshots<E: Event>: Module + Sized {
-    async fn snapshot(&self, tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Vec<E>>;
+    async fn snapshot(&self, tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Vec<Snapshot<E>>>;
+}
+
+/// One item of current truth and the org it belongs to. Bootstrap binds that
+/// org on the replica's transaction, as live delivery binds the producer's;
+/// a replica can live in an org table.
+#[derive(Debug, Clone)]
+pub struct Snapshot<E> {
+    pub(crate) org: Option<crate::tenancy::OrgId>,
+    pub(crate) event: E,
+}
+
+impl<E> Snapshot<E> {
+    pub fn for_org(org: crate::tenancy::OrgId, event: E) -> Self {
+        Self {
+            org: Some(org),
+            event,
+        }
+    }
+
+    /// Delivered unbound: a fold touching an org table raises.
+    pub fn global(event: E) -> Self {
+        Self { org: None, event }
+    }
+}
+
+impl<E: Event> From<E> for Snapshot<E> {
+    fn from(event: E) -> Self {
+        Self::global(event)
+    }
 }
 
 /// `omale.*` names are a vocabulary shared across modules and are not

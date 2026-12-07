@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use omale::{
     contract, Ack, Consumes, DevAuthenticator, Event, Host, Module, ModuleTx, Necessity, Open,
-    Produces, Replicates, Snapshots, Trust,
+    Produces, Replicates, Snapshot, Snapshots, Trust,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -231,8 +231,11 @@ impl Produces<Ledgered> for Ledger {}
 
 #[async_trait::async_trait]
 impl Snapshots<Ledgered> for Ledger {
-    async fn snapshot(&self, _: &mut ModuleTx<'_, Self>) -> anyhow::Result<Vec<Ledgered>> {
-        Ok(vec![ledgered()])
+    async fn snapshot(
+        &self,
+        _: &mut ModuleTx<'_, Self>,
+    ) -> anyhow::Result<Vec<Snapshot<Ledgered>>> {
+        Ok(vec![ledgered().into()])
     }
 }
 

@@ -50,7 +50,7 @@ pub use events::nats;
 pub use events::nats::NatsTransport;
 pub use events::{
     enqueue, Ack, Consumes, Contract, Envelope, Event, Necessity, Produces, Publisher, RelaySource,
-    Replicates, Snapshots, Trust,
+    Replicates, Snapshot, Snapshots, Trust,
 };
 
 // omale defines a record only when the host itself folds it (grants behind the

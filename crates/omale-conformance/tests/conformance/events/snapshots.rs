@@ -4,7 +4,7 @@
 
 use omale::{
     contract, enqueue, AppCtx, DevAuthenticator, Event, Host, Module, ModuleCtx, ModuleTx, Open,
-    Produces, Replicates, Snapshots,
+    Produces, Replicates, Snapshot, Snapshots,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -43,26 +43,32 @@ impl Produces<SizeSet> for Palette {}
 
 #[async_trait::async_trait]
 impl Snapshots<ColorSet> for Palette {
-    async fn snapshot(&self, tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Vec<ColorSet>> {
+    async fn snapshot(
+        &self,
+        tx: &mut ModuleTx<'_, Self>,
+    ) -> anyhow::Result<Vec<Snapshot<ColorSet>>> {
         let rows: Vec<(String, String)> = sqlx::query_as("SELECT key, hex FROM colors")
             .fetch_all(tx.conn())
             .await?;
         Ok(rows
             .into_iter()
-            .map(|(key, hex)| ColorSet { key, hex })
+            .map(|(key, hex)| ColorSet { key, hex }.into())
             .collect())
     }
 }
 
 #[async_trait::async_trait]
 impl Snapshots<SizeSet> for Palette {
-    async fn snapshot(&self, tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Vec<SizeSet>> {
+    async fn snapshot(
+        &self,
+        tx: &mut ModuleTx<'_, Self>,
+    ) -> anyhow::Result<Vec<Snapshot<SizeSet>>> {
         let rows: Vec<(String, i64)> = sqlx::query_as("SELECT key, n FROM sizes")
             .fetch_all(tx.conn())
             .await?;
         Ok(rows
             .into_iter()
-            .map(|(key, n)| SizeSet { key, n })
+            .map(|(key, n)| Snapshot::global(SizeSet { key, n }))
             .collect())
     }
 }

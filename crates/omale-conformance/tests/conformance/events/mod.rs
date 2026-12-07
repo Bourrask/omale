@@ -8,6 +8,7 @@ mod dead_letters;
 mod event_names;
 mod event_sourcing;
 mod grants_replica;
+mod org_snapshots;
 mod record_provenance;
 mod relay;
 mod relay_lease;

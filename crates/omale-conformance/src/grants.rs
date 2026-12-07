@@ -5,7 +5,7 @@
 
 use omale::{
     contract, enqueue, AppCtx, CheckSubject, Grant, GrantSubject, GrantedLimit, Module, ModuleCtx,
-    ModuleTx, Necessity, Produces, Replicates, Snapshots, SubjectId,
+    ModuleTx, Necessity, Produces, Replicates, Snapshot, Snapshots, SubjectId,
 };
 
 pub const RES_CAP: &str = "widgets.cap";
@@ -17,7 +17,7 @@ impl Produces<Grant> for Biller {}
 
 #[async_trait::async_trait]
 impl Snapshots<Grant> for Biller {
-    async fn snapshot(&self, tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Vec<Grant>> {
+    async fn snapshot(&self, tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Vec<Snapshot<Grant>>> {
         let rows: Vec<(String, i64)> = sqlx::query_as("SELECT subject, cap FROM bgrants")
             .fetch_all(tx.conn())
             .await?;
@@ -30,6 +30,7 @@ impl Snapshots<Grant> for Biller {
                 valid_until: None,
                 source: "biller".to_string(),
             })
+            .map(Into::into)
             .collect())
     }
 }

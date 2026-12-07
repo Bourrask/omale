@@ -31,8 +31,9 @@ pub struct ConsumerDecl {
     pub(crate) binder: Binder,
 }
 
+/// Each item with the org its delivery binds.
 pub(crate) type SnapshotFuture =
-    Pin<Box<dyn Future<Output = anyhow::Result<Vec<serde_json::Value>>> + Send>>;
+    Pin<Box<dyn Future<Output = anyhow::Result<Vec<(Option<String>, serde_json::Value)>>> + Send>>;
 pub(crate) type SnapshotFn = Arc<dyn Fn() -> SnapshotFuture + Send + Sync>;
 pub(crate) type SnapshotBinder =
     Box<dyn Fn(Arc<dyn Any + Send + Sync>, Arc<ModuleRuntime>) -> SnapshotFn + Send + Sync>;
@@ -141,8 +142,8 @@ impl Contract {
                     let mut tx = mc.tx_cross_org().await?;
                     let evs = module.snapshot(&mut tx).await?;
                     tx.commit().await?;
-                    evs.iter()
-                        .map(|e| serde_json::to_value(e).map_err(Into::into))
+                    evs.into_iter()
+                        .map(|s| Ok((s.org.map(|o| o.0), serde_json::to_value(&s.event)?)))
                         .collect()
                 })
             });

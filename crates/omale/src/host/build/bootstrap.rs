@@ -97,17 +97,16 @@ async fn feed(
             anyhow::anyhow!("snapshot of '{absolute}' from '{producer}' failed: {e}")
         })?;
         let count = payloads.len();
-        for payload in payloads {
+        for (org, payload) in payloads {
             let env = Envelope {
                 event_id: uuid::Uuid::new_v4(),
                 subject: absolute.to_string(),
                 schema_version: *schema_version,
                 correlation_id: None,
                 source: producer.to_string(),
-                // Snapshot enumeration is cross-org and the payloads are opaque
-                // here, so deliveries run unbound: a fold needing an org scope
-                // raises rather than silently passing over the whole table.
-                org: None,
+                // The producer names each item's org; a global item runs
+                // unbound, where org tables raise.
+                org,
                 actor: None,
                 traceparent: None,
             };

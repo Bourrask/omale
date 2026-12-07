@@ -23,7 +23,7 @@ pub(crate) use contract::{DeliverFn, DeliverFuture, Delivery, SnapshotFn};
 pub use enqueue::enqueue;
 pub(crate) use event::{decode_event, published_name, row_actor};
 pub use event::{
-    Ack, Consumes, Envelope, Event, Necessity, Produces, Replicates, Snapshots, Trust,
+    Ack, Consumes, Envelope, Event, Necessity, Produces, Replicates, Snapshot, Snapshots, Trust,
 };
 pub(crate) use lease::{take_lease_unrelayed, try_acquire_lease, LeaseTiming, RelayLease};
 pub use relay::RelaySource;

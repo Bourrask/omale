@@ -165,9 +165,14 @@ table, and `contract! { replicates: [TaskCreated], }`.
 
 A module added to a running product has missed the history, so the producer
 implements `Snapshots<TaskCreated>` (its current truth as a
-`Vec<TaskCreated>`) and adds `snapshot: TaskCreated` to its `contract!`. The
-first time a replica edge boots on a database, the host feeds it the
-snapshot, then live events. The two can overlap: `fold` must be idempotent.
+`Vec<Snapshot<TaskCreated>>`) and adds `snapshot: TaskCreated` to its
+`contract!`. The first time a replica edge boots on a database, the host
+feeds it the snapshot, then live events. The two can overlap: `fold` must be
+idempotent.
+
+Each item names its org: `Snapshot::for_org(org, ev)` is delivered bound to
+that org, like a live event, so the replica can be an org table (listed in
+`org_tables`). `Snapshot::global(ev)`, or `ev.into()`, is delivered unbound.
 
 ## Optional wiring
 

@@ -53,7 +53,10 @@ struct BareSnapshot;
 impl Produces<Tolled> for BareSnapshot {}
 #[async_trait::async_trait]
 impl omale::Snapshots<Tolled> for BareSnapshot {
-    async fn snapshot(&self, _tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Vec<Tolled>> {
+    async fn snapshot(
+        &self,
+        _tx: &mut ModuleTx<'_, Self>,
+    ) -> anyhow::Result<Vec<omale::Snapshot<Tolled>>> {
         Ok(Vec::new())
     }
 }
@@ -109,7 +112,10 @@ struct Mixed;
 impl Produces<Owned> for Mixed {}
 #[async_trait::async_trait]
 impl omale::Snapshots<Owned> for Mixed {
-    async fn snapshot(&self, _tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Vec<Owned>> {
+    async fn snapshot(
+        &self,
+        _tx: &mut ModuleTx<'_, Self>,
+    ) -> anyhow::Result<Vec<omale::Snapshot<Owned>>> {
         Ok(Vec::new())
     }
 }
