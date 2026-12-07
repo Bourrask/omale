@@ -71,13 +71,9 @@ request
 
 ## Authenticators
 
-A binary normally installs no authenticator; the deployment picks one with
-`OMALE_AUTH`: `dev` (`DevAuthenticator`, trusts `X-Debug-Subject`, default
-`dev`, and `X-Debug-Operator: true`; refused in release builds), `proxy`
-(`Oauth2ProxyAuthenticator`, trusts the identity headers of a fronting
-oauth2-proxy or any OIDC-terminating proxy), or unset (`dev` in debug,
-`proxy` in release). Its variables are in
-[Deploying](deploying.md#environment).
+An authenticator turns a request into a [`Subject`](concepts.md#subject): an id
+and an operator flag. A binary normally installs none. The deployment picks one
+with `OMALE_AUTH` ([variables](deploying.md#environment)):
 
 | `OMALE_AUTH` | Authenticator              | Trusts                                                                                     |
 | ------------ | -------------------------- | ------------------------------------------------------------------------------------------ |

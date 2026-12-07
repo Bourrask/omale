@@ -65,7 +65,16 @@ fn resolve_authenticators(
         return Ok(explicit);
     }
 
-    let mode = env("OMALE_AUTH").unwrap_or_else(|| if release { "proxy" } else { "dev" }.into());
+    // A release binary must not guess how it is reached: trusting forwarded
+    // identity headers by default would be wrong wherever no proxy fronts it.
+    let mode = match env("OMALE_AUTH") {
+        Some(mode) => mode,
+        None if release => anyhow::bail!(
+            "OMALE_AUTH is unset — a release build needs it: set OMALE_AUTH=proxy behind \
+             oauth2-proxy, or install an authenticator in the binary (.authenticator(...))"
+        ),
+        None => "dev".into(),
+    };
     match mode.as_str() {
         "dev" => dev_authenticator(set, release),
         "proxy" => proxy_authenticator(&env),

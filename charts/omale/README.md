@@ -36,7 +36,7 @@ dashboard ConfigMap, and op Jobs.
 | `OMALE_METRICS_TOKEN` | `metrics.token.existingSecret` |
 | `OMALE_CREDENTIAL_KEY` | `credentialKey.existingSecret` |
 | `OMALE_CFG_<MODULE>__<KEY>` | `secretEnv`, `envFrom`, `env` — env beats the TOML files |
-| `OMALE_AUTH*` | `env` — leave unset when the binary fixes its own authenticator (setting one is then a boot error) |
+| `OMALE_AUTH*` | `env` — required (`OMALE_AUTH=proxy`) unless the binary fixes its own authenticator (setting one is then a boot error) |
 
 What each variable means is in [docs/deploying.md](../../docs/deploying.md).
 The database user is the owner connection and needs `CREATEROLE` and

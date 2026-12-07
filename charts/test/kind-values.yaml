@@ -7,6 +7,10 @@ database:
     name: pgsql-e2e-app
     key: uri
 
+env:
+  - name: OMALE_AUTH
+    value: proxy
+
 metrics:
   token:
     existingSecret:

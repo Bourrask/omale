@@ -14,7 +14,7 @@ environment and config files. This page is the reference for both.
 | `OMALE_CONFIG_FILE` | one TOML config file |
 | `OMALE_CONFIG_DIR` | config directories, `:`-separated (`;` on Windows); every `*.toml`, in name order |
 | `OMALE_CFG_<MODULE>__<KEY>` | one config value, overriding the files |
-| `OMALE_AUTH` | `dev`, `proxy`, or unset ([Tenancy and auth](tenancy-and-auth.md#authenticators)) |
+| `OMALE_AUTH` | `dev` or `proxy`; required in release builds unless the binary installs an authenticator ([Tenancy and auth](tenancy-and-auth.md#authenticators)) |
 | `OMALE_AUTH_USER_HEADER` | proxy: subject header, default `X-Forwarded-Email`, else `X-Forwarded-User` |
 | `OMALE_AUTH_GROUPS_HEADER` | proxy: groups header, default `X-Forwarded-Groups` (comma-separated) |
 | `OMALE_AUTH_OPERATOR_GROUP` | proxy: members of this group are operators |

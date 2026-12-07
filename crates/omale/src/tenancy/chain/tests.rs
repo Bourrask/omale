@@ -38,19 +38,28 @@ async fn who(chain: &AuthChain, p: &Parts) -> Result<Option<String>, ()> {
 }
 
 #[tokio::test]
-async fn unset_auth_is_dev_in_debug_and_proxy_in_release() {
+async fn unset_auth_is_dev_in_debug_and_refused_in_release() {
     let debug = resolve(vec![], &[], false).unwrap();
     assert_eq!(who(&debug, &parts(&[])).await, Ok(Some("dev".into())));
 
-    let release = resolve(vec![], &[], true).unwrap();
-    assert_eq!(who(&release, &parts(&[])).await, Ok(None));
+    // Blank counts as unset.
+    for vars in [vec![], vec![("OMALE_AUTH", " ")]] {
+        let err = resolve(vec![], &vars, true)
+            .err()
+            .expect("must fail boot")
+            .to_string();
+        assert!(
+            err.contains("OMALE_AUTH is unset") && err.contains("OMALE_AUTH=proxy"),
+            "{vars:?}: {err}"
+        );
+    }
+
+    let proxy = resolve(vec![], &[("OMALE_AUTH", "proxy")], true).unwrap();
+    assert_eq!(who(&proxy, &parts(&[])).await, Ok(None));
     assert_eq!(
-        who(&release, &parts(&[USER])).await,
+        who(&proxy, &parts(&[USER])).await,
         Ok(Some("ada@example.com".into()))
     );
-    // Blank counts as unset.
-    let blank = resolve(vec![], &[("OMALE_AUTH", " ")], true).unwrap();
-    assert_eq!(who(&blank, &parts(&[])).await, Ok(None));
 }
 
 #[tokio::test]
@@ -112,12 +121,18 @@ async fn misconfiguration_fails_boot() {
             "auth resolved to dev",
         ),
         (
-            vec![("OMALE_AUTH_TRUSTED_PEERS", "10.0.0.0/33")],
+            vec![
+                ("OMALE_AUTH", "proxy"),
+                ("OMALE_AUTH_TRUSTED_PEERS", "10.0.0.0/33"),
+            ],
             true,
             "OMALE_AUTH_TRUSTED_PEERS",
         ),
         (
-            vec![("OMALE_AUTH_PROXY_SECRET_HEADER", "x-s")],
+            vec![
+                ("OMALE_AUTH", "proxy"),
+                ("OMALE_AUTH_PROXY_SECRET_HEADER", "x-s"),
+            ],
             true,
             "without OMALE_AUTH_PROXY_SECRET",
         ),
@@ -196,7 +211,7 @@ async fn operator_by_listener_promotes_only_there_and_only_the_authenticated() {
     let anon = on_listener(Listener::Operator, &[]);
     assert_eq!(is_operator(&chain, &anon).await, None);
 
-    let err = resolve(vec![], &[("OMALE_AUTH_OPERATOR_BY_LISTENER", "yes")], true)
+    let err = resolve(vec![], &[("OMALE_AUTH_OPERATOR_BY_LISTENER", "yes")], false)
         .err()
         .expect("must fail boot");
     assert!(err.to_string().contains("expected true or false"), "{err}");

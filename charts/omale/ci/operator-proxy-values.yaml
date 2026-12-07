@@ -1,6 +1,6 @@
 # Example: app and operator surfaces behind an oauth2-proxy through
 # ingress-nginx's auth-url. The binary runs its proxy authenticator
-# (OMALE_AUTH=proxy, the release default) reading the headers nginx sets
+# (OMALE_AUTH=proxy) reading the headers nginx sets
 # from the proxy's answer; the operator group comes from the IdP. The
 # operator listener gets its own host and Ingress — the product Ingress never
 # routes it — and /metrics stays off it (blockedPaths default).

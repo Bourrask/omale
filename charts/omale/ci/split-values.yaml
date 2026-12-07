@@ -12,6 +12,8 @@ database:
     name: pgsql-acme-app
 
 env:
+  - name: OMALE_AUTH
+    value: proxy
   - name: ACME_NATS_URL
     value: nats://nats.nats.svc:4222
 
