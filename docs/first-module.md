@@ -94,6 +94,18 @@ async fn create_task(
   document at `/docs` is generated from them.
 - Routes mount under `/<module-id>`. This one mounts at the root because
   `org_scoped` already namespaces it: `/orgs/{org_id}/tasks`.
+
+  For a route declared as `.api_route("/tasks", ...)`:
+
+  | Module id | `mount_at_root` | wrapped in `org_scoped` | Final URL |
+  | --- | --- | --- | --- |
+  | `tasks` | `false` (default) | no | `/tasks/tasks` |
+  | `tasks` | `false` (default) | yes | `/tasks/orgs/{org_id}/tasks` |
+  | `tasks` | `true` | no | `/tasks` |
+  | `tasks` | `true` | yes | `/orgs/{org_id}/tasks` |
+
+  Root-mounted modules share one path space, so pick their paths with each
+  other in mind.
 - `ApiError` renders `{"error": "<code>"}`; an `anyhow` or `sqlx` error
   becomes an opaque, logged 500. An uncommitted transaction rolls back.
 

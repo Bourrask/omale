@@ -4,8 +4,3 @@ CREATE TABLE tasks (
     title      TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
-CREATE TABLE task_stats (
-    org_id  TEXT PRIMARY KEY,
-    created BIGINT NOT NULL DEFAULT 0
-);

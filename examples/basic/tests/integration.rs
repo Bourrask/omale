@@ -41,8 +41,8 @@ async fn the_quickstart_works_for_the_default_dev_subject() -> anyhow::Result<()
     assert_eq!(body[0]["title"], "hello", "listed: {body}");
 
     app.drain().await?;
-    let (_, body) = app.req("GET", "/orgs/acme/tasks/stats", None, None).await?;
-    assert_eq!(body["created"], 1, "the consumer reacted: {body}");
+    let (_, body) = app.req("GET", "/stats/orgs/acme/tasks", None, None).await?;
+    assert_eq!(body["created"], 1, "the stats module reacted: {body}");
 
     let (status, _) = app.req("GET", "/reports", None, None).await?;
     assert_eq!(status, 403, "the gated module stays locked");
@@ -123,12 +123,12 @@ async fn org_scoped_crud_with_rls_and_outbox_loop() -> anyhow::Result<()> {
         "outbox drained"
     );
     let (status, body) = app
-        .req("GET", "/orgs/acme/tasks/stats", Some("alice"), None)
+        .req("GET", "/stats/orgs/acme/tasks", Some("alice"), None)
         .await?;
     assert_eq!(status, 200);
     assert_eq!(body["created"], 1, "acme's consumer-built stat: {body}");
     let (_, body) = app
-        .req("GET", "/orgs/globex/tasks/stats", Some("bob"), None)
+        .req("GET", "/stats/orgs/globex/tasks", Some("bob"), None)
         .await?;
     assert_eq!(body["created"], 1, "globex's stat: {body}");
 
@@ -195,10 +195,7 @@ async fn gating_never_accidentally_free_and_operator_override() -> anyhow::Resul
     // Under `Open` every provider abstains, and Reports chose
     // `when_unclaimed(None)`: abstention means no access.
     let (status, _) = app.req("GET", "/reports", Some("alice"), None).await?;
-    assert_eq!(
-        status, 403,
-        "paid-only module must not be accidentally free"
-    );
+    assert_eq!(status, 403, "a gated module must not be open by accident");
 
     // The operator bypass lives in the host; modules carry no bypass code.
     let (status, _) = app
@@ -283,4 +280,32 @@ async fn required_consumer_without_producer_refuses_to_build() {
         Err(e) => e,
     };
     assert!(err.to_string().contains("phantom.event"), "got: {err}");
+}
+
+#[tokio::test]
+async fn an_org_grant_opens_the_gated_module_to_its_members() -> anyhow::Result<()> {
+    // The example composes no authority; the test stands one in by name.
+    let app = omale::testing::spawn(
+        omale_example_basic::host()
+            .module(omale::testing::StandIn("admin"))
+            .authorities(["admin"])
+            .authenticator(DevAuthenticator::default())
+            .entitlement(Open),
+    )
+    .await?;
+    app.seed_membership("acme", "alice", "member").await?;
+    let (status, _) = app.req("GET", "/reports", Some("alice"), None).await?;
+    assert_eq!(status, 403, "not granted yet");
+
+    app.grant(
+        "admin",
+        omale::GrantSubject::Org(OrgId("acme".into())),
+        &["reports.premium"],
+    )
+    .await?;
+    let (status, _) = app.req("GET", "/reports", Some("alice"), None).await?;
+    assert_eq!(status, 200, "acme's grant reaches its member");
+    let (status, _) = app.req("GET", "/reports", Some("bob"), None).await?;
+    assert_eq!(status, 403, "bob belongs to no granted org");
+    Ok(())
 }

@@ -46,7 +46,7 @@ When the log shows `omale host listening addr=127.0.0.1:8080`:
 $ curl -X POST localhost:8080/orgs/acme/tasks \
     -H 'content-type: application/json' -d '{"title":"hello"}'
 {"id":"2a00151d-a7ea-491f-b9e4-748ece2fc42e"}
-$ curl localhost:8080/orgs/acme/tasks/stats
+$ curl localhost:8080/stats/orgs/acme/tasks
 {"created":1}
 $ curl localhost:8080/reports
 {"error":"entitlement","reason":"feature 'reports.premium' is not granted"}
@@ -55,12 +55,15 @@ $ curl localhost:8080/reports
 - In a debug build with `OMALE_AUTH` unset, every request acts as the
   subject `dev`, which the example's directory module makes an owner of
   `acme`. Any other org answers `403 {"error":"not_a_member"}`.
-- The create wrote the task and a `TaskCreated` event in one transaction;
-  `tasks/stats` is counted from the event, not from the `tasks` table.
+- The create wrote the task and a `TaskCreated` event in one transaction.
+  The `stats` module counted it from that event: it never reads the `tasks`
+  table, and `tasks` does not know it exists.
 - `/reports` needs the feature `reports.premium`, which nobody holds.
 
-The API reference is at <http://localhost:8080/docs>. Stop with Ctrl-C and
-`just db-down`; set `OMALE_ADDR` if port 8080 is taken.
+The API reference is at <http://localhost:8080/docs>. Each `just run-example`
+starts on a fresh `omale_example` database, so it answers as above every
+time. Stop with Ctrl-C and `just db-down`; set `OMALE_ADDR` (e.g.
+`OMALE_ADDR=127.0.0.1:18080 just run-example`) if port 8080 is taken.
 
 ## A module and a host
 
@@ -151,10 +154,24 @@ async fn main() -> anyhow::Result<()> {
 }
 ```
 
-Dependencies: `omale`, `tokio`, `axum`, `serde`, `schemars` 0.9, `anyhow`,
-`async-trait`, `tracing`. `POST /greeter/hello` with `{"name":"ada"}` logs
-`greeted name=ada` from `audit` a moment later. `contract!` needs the
-trailing comma.
+`just db-down` stops and removes the `omale-pg` container, with every database
+on it. `just db-up` starts an empty one.
+
+## Crates
+
+| Crate               | What it is                                                                                                                                                                                                       |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `omale`             | The framework: `Host`, `Module`, events and relay, tenancy, entitlement, config, ops, metrics, telemetry, test host (feature `testing`), NATS transport (feature `nats`), OpenTelemetry export (feature `otel`). |
+| `omale-es`          | Event-sourced modules: aggregate store, expected-version append, conflict retry, projections in the same transaction.                                                                                            |
+| `omale-shell`       | The default frontend shell, and `@omale/shell-kit` to build your own.                                                                                                                                            |
+| `omale-ui-build`    | Build-script helper: builds a crate's UI with pnpm into `OUT_DIR` for embedding.                                                                                                                                 |
+| `omale-debug`       | Dev-only console over outboxes, inboxes and dead letters, served on the operator listener.                                                                                                                       |
+| `omale-conformance` | The guarantee suite, including compile-fail tests for misuse that must not compile.                                                                                                                              |
+| `examples/basic`    | The quickstart example: a migration, an org-scoped route, an event loop, a directory, an operator route, a gated module.                                                                                         |
+
+Related project: `omale-embedded-pg` (separate) runs a Postgres the binary owns,
+for desktop and standalone installs
+([Deploying](docs/deploying.md#scaling-and-images)).
 
 ## Guides
 

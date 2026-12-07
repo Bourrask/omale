@@ -23,12 +23,13 @@ This one uses the modules of [`examples/basic`](../examples/basic/src/lib.rs):
 
 ```rust
 use omale::{DevAuthenticator, Host, Open};
-use omale_example_basic::{TaskCreated, Tasks};
+use omale_example_basic::{Stats, TaskCreated, Tasks};
 use serde_json::json;
 
 fn host() -> Host<omale::Gated> {
     Host::new()
         .module(Tasks)
+        .module(Stats)
         .authenticator(DevAuthenticator::default())
         .entitlement(Open)
 }
@@ -47,7 +48,7 @@ async fn creating_a_task_counts_it() -> anyhow::Result<()> {
     assert_eq!(app.staged::<TaskCreated>().await?.len(), 1);
 
     app.drain().await?;
-    let (_, body) = app.req("GET", "/orgs/acme/tasks/stats", Some("alice"), None).await?;
+    let (_, body) = app.req("GET", "/stats/orgs/acme/tasks", Some("alice"), None).await?;
     assert_eq!(body["created"], 1);
     Ok(())
 }
@@ -70,6 +71,32 @@ relays every outbox until all are empty; `relay_once("tasks")` does one pass. `s
 [record trust](events-in-depth.md#record-trust): a `MembershipChanged` delivered
 from a module that is not the declared [directory](concepts.md#directory) must
 change nothing.
+
+## Testing gated routes
+
+A feature is granted by an [authority](concepts.md#authority) module
+([Gating](gating.md#grants)). The host refuses to boot on an authority it does
+not compose. A test that does not want the real one composes
+`omale::testing::StandIn("admin")`, a module that only holds the name, and
+grants through it:
+
+```rust
+let app = omale::testing::spawn(
+    omale_example_basic::host()
+        .module(omale::testing::StandIn("admin"))
+        .authorities(["admin"])
+        .authenticator(DevAuthenticator::default())
+        .entitlement(Open),
+)
+.await?;
+app.grant("admin", GrantSubject::Org(OrgId("acme".into())), &["reports.premium"])
+    .await?;
+```
+
+`GrantSubject::Subject(..)` grants one caller, `GrantSubject::Deployment`
+everyone. A refusal is `403 {"error":"entitlement","reason":"feature
+'reports.premium' is not granted"}`. `app.deliver("admin", &grant)` sends a
+full `Grant` (limits, `valid_until`); an empty feature list revokes.
 
 ## Throwaway databases
 

@@ -99,9 +99,12 @@ clippy-ui:
 file-length:
     tools/check-file-length
 
-# Run the example server on 127.0.0.1:8080, or wherever OMALE_ADDR says.
+# Run the example server on 127.0.0.1:8080, or wherever OMALE_ADDR says. Its
+# own database, recreated each run, so every run answers like the README.
 run-example: db-up
-    OMALE_DATABASE_URL="{{pg_url}}" OMALE_ADDR="${OMALE_ADDR:-127.0.0.1:8080}" cargo run -p omale-example-basic
+    docker exec {{pg_container}} psql -U omale -d postgres -q \
+      -c "DROP DATABASE IF EXISTS omale_example WITH (FORCE)" -c "CREATE DATABASE omale_example"
+    OMALE_DATABASE_URL="postgres://omale:omale@127.0.0.1:5433/omale_example" OMALE_ADDR="${OMALE_ADDR:-127.0.0.1:8080}" cargo run -p omale-example-basic
 
 # Production image of the reference server (static musl → scratch). The
 # build context is this repo.

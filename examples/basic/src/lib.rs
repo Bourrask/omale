@@ -1,7 +1,8 @@
 //! The smallest product exercising the framework end to end: a migration, an
-//! org-scoped HTTP surface behind row-level security, an event produced
-//! through the outbox and consumed transactionally, a directory saying who
-//! belongs to which org, and a gated module. Read it top to bottom as a tour.
+//! org-scoped HTTP surface behind row-level security, an event one module
+//! produces through the outbox and another consumes transactionally, a
+//! directory saying who belongs to which org, and a gated module. Read it top
+//! to bottom as a tour.
 
 use axum::extract::Extension;
 use axum::Json;
@@ -19,6 +20,7 @@ use uuid::Uuid;
 pub fn host() -> Host {
     Host::new()
         .module(Tasks)
+        .module(Stats)
         .module(Members)
         .module(Reports)
         // Org membership is believed only from the declared directory: a
@@ -48,24 +50,6 @@ pub struct Tasks;
 impl Produces<TaskCreated> for Tasks {}
 
 #[async_trait::async_trait]
-impl Consumes<TaskCreated> for Tasks {
-    async fn handle(&self, ev: TaskCreated, tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Ack> {
-        // Self-consumption keeps the example to one business module while
-        // exercising the full loop: outbox → relay → inbox dedup →
-        // transactional handler.
-        tracing::info!(org = %ev.org_id, title = %ev.title, "task counted");
-        sqlx::query(
-            "INSERT INTO task_stats (org_id, created) VALUES ($1, 1) \
-             ON CONFLICT (org_id) DO UPDATE SET created = task_stats.created + 1",
-        )
-        .bind(&ev.org_id)
-        .execute(tx.conn())
-        .await?;
-        Ok(Ack::Done)
-    }
-}
-
-#[async_trait::async_trait]
 impl Module for Tasks {
     type Config = ();
     fn name(&self) -> &'static str {
@@ -79,7 +63,7 @@ impl Module for Tasks {
     // Listed org tables get row-level security: a query outside an
     // org-bound transaction fails instead of returning every org's rows.
     fn org_tables(&self) -> &'static [&'static str] {
-        &["tasks", "task_stats"]
+        &["tasks"]
     }
 
     // Org-scoped: `/orgs/{org_id}/...` is already the namespace; this
@@ -93,14 +77,12 @@ impl Module for Tasks {
         Some(org_scoped(
             ApiRouter::new()
                 .api_route("/tasks", post(create_task).get(list_tasks))
-                .api_route("/tasks/stats", get(stats))
                 .layer(Extension(mc)),
         ))
     }
 
     contract! {
         produces: [TaskCreated],
-        consumes: [TaskCreated],
     }
 }
 
@@ -120,11 +102,6 @@ struct TaskRow {
 #[derive(Serialize, JsonSchema)]
 struct CreatedId {
     id: Uuid,
-}
-
-#[derive(Serialize, JsonSchema)]
-struct Stats {
-    created: i64,
 }
 
 async fn create_task(
@@ -174,16 +151,73 @@ async fn list_tasks(
     ))
 }
 
-async fn stats(
+// A second business module that knows tasks only through `TaskCreated`: it
+// never reads the `tasks` table, and `Tasks` does not know it exists.
+pub struct Stats;
+
+#[async_trait::async_trait]
+impl Consumes<TaskCreated> for Stats {
+    // Runs once per event (inbox dedup) in its own transaction, bound to the
+    // producer's org: the upsert lands under that org's row-level security.
+    async fn handle(&self, ev: TaskCreated, tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Ack> {
+        tracing::info!(org = %ev.org_id, title = %ev.title, "task counted");
+        sqlx::query(
+            "INSERT INTO task_counts (org_id, created) VALUES ($1, 1) \
+             ON CONFLICT (org_id) DO UPDATE SET created = task_counts.created + 1",
+        )
+        .bind(&ev.org_id)
+        .execute(tx.conn())
+        .await?;
+        Ok(Ack::Done)
+    }
+}
+
+#[async_trait::async_trait]
+impl Module for Stats {
+    type Config = ();
+    fn name(&self) -> &'static str {
+        "stats"
+    }
+
+    fn migrator(&self) -> Option<sqlx::migrate::Migrator> {
+        Some(sqlx::migrate!("./migrations/stats"))
+    }
+
+    fn org_tables(&self) -> &'static [&'static str] {
+        &["task_counts"]
+    }
+
+    // Not mounted at root: the org-scoped `/orgs/{org_id}/tasks` route answers
+    // at `/stats/orgs/{org_id}/tasks`.
+    fn routes(&self, mc: &ModuleCtx<Self>) -> Option<ApiRouter<AppCtx>> {
+        let mc = mc.clone();
+        Some(org_scoped(
+            ApiRouter::new()
+                .api_route("/tasks", get(task_count))
+                .layer(Extension(mc)),
+        ))
+    }
+
+    contract! {
+        consumes: [TaskCreated],
+    }
+}
+
+#[derive(Serialize, JsonSchema)]
+struct TaskCount {
+    created: i64,
+}
+
+async fn task_count(
     scope: OrgScope,
-    Extension(mc): Extension<ModuleCtx<Tasks>>,
-) -> Result<Json<Stats>, ApiError> {
+    Extension(mc): Extension<ModuleCtx<Stats>>,
+) -> Result<Json<TaskCount>, ApiError> {
     let mut tx = scope.tx(&mc).await?;
-    let created: Option<(i64,)> = sqlx::query_as("SELECT created FROM task_stats")
+    let created: Option<(i64,)> = sqlx::query_as("SELECT created FROM task_counts")
         .fetch_optional(tx.conn())
         .await
         .map_err(anyhow::Error::from)?;
-    Ok(Json(Stats {
+    Ok(Json(TaskCount {
         created: created.map(|(n,)| n).unwrap_or(0),
     }))
 }
@@ -210,7 +244,7 @@ impl Module for Members {
     }
 
     contract! {
-        produces: [MembershipChanged]
+        produces: [MembershipChanged],
     }
 
     async fn start(&self, mc: &ModuleCtx<Self>, _ctx: &AppCtx) -> anyhow::Result<()> {
@@ -256,7 +290,7 @@ impl Module for Reports {
     }
 
     fn requires(&self) -> Requirements {
-        // `Access::None` when no provider has an opinion, so a paid add-on is
+        // `Access::None` when no provider has an opinion, so a gated add-on is
         // never free by accident under an open gate.
         Requirements::feature("reports.premium").when_unclaimed(Access::None)
     }
