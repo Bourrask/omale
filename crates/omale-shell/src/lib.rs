@@ -18,7 +18,7 @@ mod pages;
 
 pub use bundle::{vendor_specifier, Bundle, BundleOptions};
 pub use head::PageHead;
-pub use module::{Shell, ShellConfig};
+pub use module::{RemoteOverride, Shell, ShellConfig};
 pub use pages::{ChooseVariant, PageVariants};
 
 use std::sync::OnceLock;

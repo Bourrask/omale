@@ -113,7 +113,12 @@ The shell serves the SPA at `/` and `/ui/*`
 on both listeners, renders the nav, an org switcher and a theme
 toggle, and loads the active page's remote. In development,
 `[shell] remote_overrides.tasks = "http://127.0.0.1:5180/src/user.tsx"` loads
-one remote from its Vite dev server (`pnpm run dev` in its `ui/`).
+one remote's user entry from its Vite dev server (`pnpm run dev` in its
+`ui/`). Overrides are per surface, and each listener reads only its own: a
+bare string is the user surface alone; `remote_overrides.tasks.user` and
+`remote_overrides.tasks.operator` set each one (env
+`OMALE_CFG_SHELL__REMOTE_OVERRIDES__TASKS__OPERATOR`), the operator one
+pointing at the same server's `src/operator.tsx`.
 
 A product wanting its own chrome writes a module serving its own SPA with
 `omale_shell::Bundle::new(&UI, "/_web/")` (`router(config, Listener::App)`

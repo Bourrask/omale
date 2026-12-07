@@ -168,7 +168,11 @@ impl Bundle {
         let importmap = inline_json(&serde_json::json!({ "imports": self.imports }));
         let runtime = inline_json(&RuntimeConfig {
             title: &cfg.title,
-            remote_overrides: &cfg.remote_overrides,
+            remote_overrides: cfg
+                .remote_overrides
+                .iter()
+                .filter_map(|(id, o)| Some((id.as_str(), o.for_listener(listener)?)))
+                .collect(),
             listener: match listener {
                 Listener::App => "app",
                 Listener::Operator => "operator",
@@ -210,7 +214,8 @@ pub fn vendor_specifier(file: &str) -> &str {
 #[serde(rename_all = "camelCase")]
 struct RuntimeConfig<'a> {
     title: &'a str,
-    remote_overrides: &'a BTreeMap<String, String>,
+    /// Already resolved to this listener's surface.
+    remote_overrides: BTreeMap<&'a str, &'a str>,
     listener: &'a str,
     #[serde(skip_serializing_if = "serde_json::Value::is_null")]
     product: &'a serde_json::Value,

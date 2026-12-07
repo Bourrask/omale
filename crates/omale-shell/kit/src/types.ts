@@ -4,7 +4,8 @@ import type { BootContext } from "./instrument";
 /** `window.__OMALE_SHELL__`, injected by the server into index.html. */
 export interface ShellConfig {
   title: string;
-  /** Module id → entry URL replacing the manifest entry (dev hot reload). */
+  /** Module id → entry URL replacing the manifest entry (dev hot reload),
+   *  already resolved by the server to this listener's surface. */
   remoteOverrides: Record<string, string>;
   listener: "app" | "operator";
   /** Rust `BundleOptions::product`; absent unless the product sets one. */
