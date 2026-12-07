@@ -271,16 +271,7 @@ impl TestApp {
             .expect("no such module relay")
     }
 
-    /// Dead-letter rows (module, subject, error, attempts).
-    pub async fn dlq(&self) -> anyhow::Result<Vec<(String, String, String, i32)>> {
-        let rows =
-            sqlx::query_as("SELECT module, subject, error, attempts FROM omale.dlq ORDER BY id")
-                .fetch_all(&self.app.host_pool)
-                .await?;
-        Ok(rows)
-    }
-
-    /// Like [`dlq`](Self::dlq), with the ids [`replay_dlq`](Self::replay_dlq)
+    /// Dead letters, oldest first, with the ids [`replay_dlq`](Self::replay_dlq)
     /// takes.
     pub async fn dead_letters(&self) -> anyhow::Result<Vec<crate::events::dlq::DeadLetter>> {
         Ok(crate::events::dlq::list(&self.app.host_pool, None).await?)

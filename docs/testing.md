@@ -67,13 +67,17 @@ async fn creating_a_task_counts_it() -> anyhow::Result<()> {
 
 ## Driving delivery
 
-Nothing is relayed and no schedule runs until the test says so. `app.drain()`
-relays every outbox until all are empty; `relay_once("tasks")` does one pass. `staged::<E>()`,
-`dlq()`, `inbox(module)` and `outbox_len(module)` inspect state.
+No event is relayed and no schedule runs until the test calls one of these. The
+test host runs no background relay or scheduler.
 
-`drain()` logs a warning naming the module and event of every dead letter
-it caused. `dead_letters()` lists them with ids, and `replay_dlq(id)`
-re-stages one as `op host dlq replay` does; the next `drain()` delivers it.
+| Call                             | Does                                                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `app.drain()`                    | Relays every outbox until all are empty. Logs a warning for each [dead letter](concepts.md#relay) it caused. |
+| `app.relay_once("tasks")`        | One relay pass for one module.                                                                               |
+| `app.deliver("source", &event)`  | Delivers an event as if `source` had published it (`deliver_org` adds an org).                               |
+| `app.run_op(module, name, args)` | Runs an [op](concepts.md#ops) once.                                                                          |
+| `app.run_schedule(module, name)` | Runs a schedule once, now.                                                                                   |
+| `app.replay_dlq(id)`             | Re-stages a dead letter, as `op host dlq replay` does.                                                       |
 
 `deliver` tests a module without its producer. It also tests
 [record trust](events-in-depth.md#record-trust): a `MembershipChanged` delivered

@@ -166,7 +166,7 @@ async fn a_delivery_runs_under_the_producers_org_scope() -> anyhow::Result<()> {
         .as_module_org("vault", "acme", "UPDATE secrets SET value = value")
         .await?;
     assert_eq!(n, 1, "the consumer's write landed under the producer's org");
-    assert!(app.dlq().await?.is_empty());
+    assert!(app.dead_letters().await?.is_empty());
     Ok(())
 }
 
@@ -185,12 +185,12 @@ async fn a_cross_org_payload_is_refused_by_the_database() -> anyhow::Result<()> 
     )
     .await?;
 
-    let dlq = app.dlq().await?;
+    let dlq = app.dead_letters().await?;
     assert_eq!(dlq.len(), 1, "the cross-org write must dead-letter");
     assert!(
-        dlq[0].2.contains("row-level security"),
+        dlq[0].error.contains("row-level security"),
         "expected an RLS refusal, got: {}",
-        dlq[0].2
+        dlq[0].error
     );
     let n = app
         .as_module_org("vault", "globex", "UPDATE secrets SET value = value")
@@ -213,12 +213,12 @@ async fn an_unstamped_event_touching_an_org_table_raises() -> anyhow::Result<()>
     )
     .await?;
 
-    let dlq = app.dlq().await?;
+    let dlq = app.dead_letters().await?;
     assert_eq!(dlq.len(), 1, "the unbound write must dead-letter");
     assert!(
-        dlq[0].2.contains("unbound transaction"),
+        dlq[0].error.contains("unbound transaction"),
         "expected the unbound-transaction error, got: {}",
-        dlq[0].2
+        dlq[0].error
     );
     Ok(())
 }

@@ -69,15 +69,16 @@ async fn poison_consumer_dead_letters_after_retries() -> anyhow::Result<()> {
     produce_ping(&mc, 42).await?;
 
     app.relay_once("pinger").await?;
-    let dlq = app.dlq().await?;
+    let dlq = app.dead_letters().await?;
     assert_eq!(dlq.len(), 1, "one dead-lettered event");
-    let (module, subject, error, attempts) = &dlq[0];
-    assert_eq!(module, "pinger");
-    assert_eq!(subject, "pinger.conformance.ping");
-    assert!(error.contains("boom"));
+    let d = &dlq[0];
+    assert_eq!(d.module, "pinger");
+    assert_eq!(d.subject, "pinger.conformance.ping");
+    assert!(d.error.contains("boom"));
     assert!(
-        *attempts >= 3,
-        "retried before dead-lettering, got {attempts}"
+        d.attempts >= 3,
+        "retried before dead-lettering, got {}",
+        d.attempts
     );
     Ok(())
 }
@@ -112,7 +113,7 @@ async fn a_failed_dead_letter_keeps_the_event_in_the_outbox() -> anyhow::Result<
         .await?;
     app.relay_once("pinger").await?;
     assert_eq!(app.outbox_len("pinger").await?, 0, "outbox drained");
-    assert_eq!(app.dlq().await?.len(), 1, "dead-lettered once healed");
+    assert_eq!(app.dead_letters().await?.len(), 1, "dead-lettered once healed");
     Ok(())
 }
 
@@ -124,7 +125,7 @@ async fn rejected_is_a_no_op_not_a_dead_letter() -> anyhow::Result<()> {
 
     app.relay_once("pinger").await?;
     assert!(
-        app.dlq().await?.is_empty(),
+        app.dead_letters().await?.is_empty(),
         "Rejected must never dead-letter"
     );
     let inbox = app.inbox("pinger").await?;

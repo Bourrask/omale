@@ -117,7 +117,7 @@ async fn old_outbox_rows_are_upcast_on_delivery() -> anyhow::Result<()> {
         .await?;
     app.relay_once("pricer").await?;
     assert_eq!(prices(&app).await?, vec![(5, "EUR".to_string())]);
-    assert!(app.dlq().await?.is_empty());
+    assert!(app.dead_letters().await?.is_empty());
     Ok(())
 }
 
@@ -144,12 +144,12 @@ async fn missing_upcaster_dead_letters_with_a_named_error() -> anyhow::Result<()
     app.deliver_raw(&env, &json!({ "name": "old shape" }))
         .await?;
 
-    let dlq = app.dlq().await?;
+    let dlq = app.dead_letters().await?;
     assert_eq!(dlq.len(), 1);
     assert!(
-        dlq[0].2.contains("no upcaster from v1"),
+        dlq[0].error.contains("no upcaster from v1"),
         "got: {}",
-        dlq[0].2
+        dlq[0].error
     );
     Ok(())
 }
@@ -163,12 +163,12 @@ async fn newer_than_binary_dead_letters() -> anyhow::Result<()> {
     app.deliver_raw(&env, &json!({ "amount": 1, "currency": "USD" }))
         .await?;
 
-    let dlq = app.dlq().await?;
+    let dlq = app.dead_letters().await?;
     assert_eq!(dlq.len(), 1);
     assert!(
-        dlq[0].2.contains("newer than this binary"),
+        dlq[0].error.contains("newer than this binary"),
         "got: {}",
-        dlq[0].2
+        dlq[0].error
     );
     assert!(prices(&app).await?.is_empty(), "nothing applied");
     Ok(())
