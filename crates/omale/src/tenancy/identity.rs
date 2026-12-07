@@ -17,6 +17,22 @@ pub struct SubjectId(pub String);
 )]
 pub struct OrgId(pub String);
 
+/// Whether `org` may be bound as a single org. The row-level-security policy
+/// reads `*` as every org and an empty setting as unbound: an id that is
+/// blank or contains `*` would bind something other than one org; control
+/// characters only come from malformed input. Anything else is an opaque id.
+pub(crate) fn valid_org_id(org: &str) -> bool {
+    !org.trim().is_empty() && !org.contains('*') && !org.chars().any(char::is_control)
+}
+
+pub(crate) fn check_org_id(org: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        valid_org_id(org),
+        "invalid org id {org:?}: refusing to bind it"
+    );
+    Ok(())
+}
+
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]

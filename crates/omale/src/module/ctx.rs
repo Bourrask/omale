@@ -93,6 +93,9 @@ impl<M: Module> ModuleCtx<M> {
         read_write: bool,
     ) -> anyhow::Result<ModuleTx<'static, M>> {
         use tracing::Instrument;
+        if let OrgBinding::Org(o) = &org {
+            crate::tenancy::check_org_id(o)?;
+        }
         let setting = match &org {
             OrgBinding::Unbound => "",
             OrgBinding::CrossOrg => "*",

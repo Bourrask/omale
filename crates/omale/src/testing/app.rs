@@ -245,8 +245,10 @@ impl TestApp {
     }
 
     /// Run SQL as a module's role with an org bound in the session, used to
-    /// prove RLS `WITH CHECK` rejects a cross-org write.
+    /// prove RLS `WITH CHECK` rejects a cross-org write. `org` must be one
+    /// org: the cross-org value is refused, as everywhere an org is bound.
     pub async fn as_module_org(&self, module: &str, org: &str, sql: &str) -> anyhow::Result<u64> {
+        crate::tenancy::check_org_id(org)?;
         let rt = self.runtime(module);
         let mut tx = rt.pool().begin().await?;
         sqlx::query("SELECT set_config('omale.org', $1, true)")
@@ -265,6 +267,7 @@ impl TestApp {
         subject: &str,
         role: &str,
     ) -> anyhow::Result<()> {
+        crate::tenancy::check_org_id(org)?;
         sqlx::query(
             "INSERT INTO omale.membership (org, subject, role, revoked) VALUES ($1, $2, $3, false) \
              ON CONFLICT (org, subject) DO UPDATE SET role = $3, revoked = false",

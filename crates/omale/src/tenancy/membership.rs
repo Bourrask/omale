@@ -34,6 +34,9 @@ pub(crate) fn membership_fold(pool: PgPool, directory: Option<ModuleId>) -> Deli
                 return Ok(Delivery::Rejected("not the declared directory"));
             }
             let ev: MembershipChanged = serde_json::from_value(payload)?;
+            if !super::valid_org_id(&ev.org.0) {
+                return Ok(Delivery::Rejected("invalid org id"));
+            }
             match &ev.role {
                 Some(role) => {
                     sqlx::query(

@@ -33,6 +33,7 @@ impl<'a, M: Module> ModuleTx<'a, M> {
     /// Crate-private: deliveries bind the envelope's org, while modules use
     /// the typed constructors.
     pub(crate) async fn bind_org(&mut self, org: &str) -> anyhow::Result<()> {
+        crate::tenancy::check_org_id(org)?;
         sqlx::query("SELECT set_config('omale.org', $1, true)")
             .bind(org)
             .execute(&mut *self.tx)

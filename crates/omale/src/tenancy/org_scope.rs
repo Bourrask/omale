@@ -92,7 +92,13 @@ async fn member_scope(
     org_id: String,
     subject: Subject,
 ) -> Result<OrgScope, Response> {
-    match ctx.membership_of(&org_id, &subject.id.0).await {
+    let membership = if super::valid_org_id(&org_id) {
+        ctx.membership_of(&org_id, &subject.id.0).await
+    } else {
+        // Nobody can be a member of an id that would not bind one org.
+        Ok(None)
+    };
+    match membership {
         Ok(Some((role, revoked))) if !revoked => {
             crate::telemetry::record("omale.org", &org_id);
             Ok(OrgScope {

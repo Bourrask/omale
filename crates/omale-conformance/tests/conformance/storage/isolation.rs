@@ -222,3 +222,30 @@ async fn an_unstamped_event_touching_an_org_table_raises() -> anyhow::Result<()>
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn an_outbox_row_claiming_every_org_is_dead_lettered() -> anyhow::Result<()> {
+    // Cross-org bindings come only from `tx_cross_org`, never from data: a
+    // row written straight into the outbox with org `*` must not be
+    // delivered bound to every org.
+    let app = omale::testing::spawn(host()).await?;
+    app.as_module(
+        "vault",
+        r#"INSERT INTO _omale_outbox (subject, payload, org)
+           VALUES ('conformance.secret.noted', '{"org":"globex","value":"forged"}', '*')"#,
+    )
+    .await?;
+    app.drain().await?;
+
+    let dlq = app.dead_letters().await?;
+    assert_eq!(dlq.len(), 1, "{dlq:?}");
+    assert_eq!(dlq[0].module, "vault");
+    assert!(dlq[0].error.contains("\"*\""), "{}", dlq[0].error);
+    let mut tx = app.module_ctx::<Vault>("vault").tx_cross_org().await?;
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM secrets")
+        .fetch_one(tx.conn())
+        .await?;
+    tx.commit().await?;
+    assert_eq!(n, 0, "the consumer ran under the forged binding");
+    Ok(())
+}

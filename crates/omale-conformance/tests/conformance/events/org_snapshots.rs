@@ -162,3 +162,22 @@ async fn a_late_replica_in_an_org_table_is_bootstrapped_org_by_org() -> anyhow::
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_snapshot_item_claiming_every_org_is_never_folded() -> anyhow::Result<()> {
+    let first = omale::testing::spawn(host(false)).await?;
+    first
+        .as_module(
+            "roster",
+            "INSERT INTO roster (org_id, name) VALUES ('*', 'eve')",
+        )
+        .await?;
+    let url = first.database_url();
+    drop(first);
+
+    let Err(err) = omale::testing::spawn_on(host(true), &url).await else {
+        panic!("a snapshot item bound to every org was folded");
+    };
+    assert!(format!("{err:#}").contains("\"*\""), "{err:#}");
+    Ok(())
+}
