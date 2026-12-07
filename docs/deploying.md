@@ -40,6 +40,34 @@ stored readable by the owner only; with `OMALE_CREDENTIAL_KEY` they are
 derived from the key instead (changing it changes every password: restart all
 instances together).
 
+## Database layout
+
+Each module gets a schema `m_<module>` (lower-cased, other characters as
+`_`), created by the owner, and a login role `om_<hash>` limited to that
+schema; it has no access to `omale` or any sibling schema. Beside the
+module's own tables, the framework keeps `_omale_outbox`, `_omale_inbox`,
+`_omale_declared` (and `_omale_grants` for a grants replica) there.
+
+The host's tables live in schema `omale`:
+
+| Table | Holds |
+| --- | --- |
+| `deployment` | the deployment id minted on first boot |
+| `membership` | who belongs to which org, folded from the directory |
+| `grants` | entitlement grants, folded from the processors |
+| `dlq` | dead letters with their full envelope |
+| `relay_lease` | each module relay's leader and fencing epoch |
+| `relay_checkpoint` | each module's last relayed outbox seq (`Log` source) |
+| `replica_bootstrap` | which replicas were bootstrapped from a snapshot |
+| `schedule_runs` | schedule slot claims, pruned by the framework |
+| `module_credentials` | stored module role passwords |
+
+Read anything. Change only through ops: dead letters with `op host dlq`
+([Failures](events.md#failures)), passwords with `op host
+rotate-credentials`. The one manual prune is the `Log` outbox below. Never
+delete `_omale_inbox` rows: they are the dedup record, so a redelivered event
+would run again.
+
 ## Configuration
 
 Each module reads its own section, for example `[tasks]`. Later sources win, and

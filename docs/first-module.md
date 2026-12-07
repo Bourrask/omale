@@ -98,57 +98,103 @@ async fn create_task(
 }
 ```
 
-- `NewTask` and `Task` are serde types deriving `JsonSchema`; the OpenAPI
-  document at `/docs` is generated from them.
-- Routes mount under `/<module-id>`. This one mounts at the root because
-  `org_scoped` already namespaces it: `/orgs/{org_id}/tasks`.
+`org_scoped` serves this at `/orgs/{org_id}/tasks` to members of that org only.
+`scope.tx(&mc)` opens a transaction bound to the org. The API reference at
+`/docs` is generated from `NewTask` and `Task` (serde types deriving
+`JsonSchema`). `ApiError` renders `{"error": "<code>"}`. An `anyhow` or `sqlx`
+error becomes a logged, opaque 500. An uncommitted transaction rolls back.
 
-  For a route declared as `.api_route("/tasks", ...)`:
+## 4. Add typed config
 
-  | Module id | `mount_at_root` | wrapped in `org_scoped` | Final URL |
-  | --- | --- | --- | --- |
-  | `tasks` | `false` (default) | no | `/tasks/tasks` |
-  | `tasks` | `false` (default) | yes | `/tasks/orgs/{org_id}/tasks` |
-  | `tasks` | `true` | no | `/tasks` |
-  | `tasks` | `true` | yes | `/orgs/{org_id}/tasks` |
+`type Config` is a `Deserialize + Default` struct, here
+`TasksConfig { max_title_len: usize }` with
+`#[serde(default, deny_unknown_fields)]`. The host fills it from the `[tasks]`
+section of the config files or from `OMALE_CFG_TASKS__MAX_TITLE_LEN=80`, and
+hands it over as `mc.config()`. A module never reads files or the environment
+itself.
 
-  Root-mounted modules share one path space, so pick their paths with each
-  other in mind.
-- `ApiError` renders `{"error": "<code>"}`; an `anyhow` or `sqlx` error
-  becomes an opaque, logged 500. An uncommitted transaction rolls back.
+## 5. Add ops and schedules
 
-## Typed config
+An [op](concepts.md#ops) is a command the module offers. Add `fn ops()` to the
+`Module` impl:
 
-`type Config` is a `Deserialize + Default` struct, here `TasksConfig {
-max_title_len: usize }` with `#[serde(default, deny_unknown_fields)]`. The
-host resolves the `[tasks]` section (TOML files, then
-`OMALE_CFG_TASKS__MAX_TITLE_LEN=80`) and hands it over as `mc.config()`. A
-module never reads files or the environment; a section that does not
-deserialize fails the boot. Layering: [Deploying](deploying.md#configuration).
-Consumers read the module's config from their transaction: `tx.config()` is
-the same value as `mc.config()`.
+```rust
+fn ops(&self) -> Vec<Op<Self>> {
+    vec![Op::new(
+        "purge-done",
+        "Delete one org's done tasks (org=<id>)",
+        |mc, _ctx, args| async move {
+            let org = OrgId(args.require("org")?.to_string());
+            let mut tx = mc.tx_for_org(&org).await?;
+            sqlx::query("DELETE FROM tasks WHERE done")
+                .execute(tx.conn())
+                .await?;
+            tx.commit().await
+        },
+    )]
+}
+```
 
-## Ops and schedules
+Run it as `my-product op tasks purge-done org=acme`. `tx_for_org` binds the
+transaction to that org, as `scope.tx` does in a route.
 
-`fn ops()` returns `Op::new("purge-done", "help", |mc, ctx, args| async move
-{ ... })` entries, run as `my-product op tasks purge-done org=acme`
-(`my-product op` lists them). An op has the same database, config and wiring
-as a serving instance but starts no relay and no schedule, so it never
-disturbs a live one. It reads `args.require("org")` and opens
-`mc.tx_for_org(&org)`.
+A [schedule](concepts.md#schedule) is a recurring job. `fn schedules()` returns
+entries such as `Schedule::cron("purge-stale", "0 3 * * *", f)` or
+`Schedule::every(name, Duration, f)`.
 
-`fn schedules()` returns `Schedule::cron("purge-stale", "0 3 * * *", f)` or
-`Schedule::every(name, Duration, f)` entries. Each firing runs once across
-all instances; a run whose instance dies is restarted elsewhere, so keep
-handlers idempotent. `[tasks.schedules] purge-stale = "off"` disables one.
+## 6. Run it in a host
 
-## Composing it
+```rust
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let _telemetry = omale::telemetry::init()?;
+    omale::Host::new()
+        .module(Tasks)
+        .entitlement(omale::Open) // `run()` does not exist until a gate is chosen
+        .run()
+        .await
+}
+```
 
-The binary lists modules:
-`omale::Host::new().module(Tasks).entitlement(omale::Open).run().await`
-([README](../README.md#a-module-and-a-host)). `run()` exists only after
-`.entitlement(...)` ([Gating](gating.md)); it serves, or runs an op when the
-command line starts with `op`. `dev` is a member of no org yet, so
-`/orgs/acme/tasks` answers 403 until a directory grants memberships
-([Tenancy and auth](tenancy-and-auth.md#memberships)); the test host can seed
-them ([Testing](testing.md)). Next: [events](events.md).
+`run()` serves the product, or runs an op when the command line starts with
+`op`. Next, give the module an [event](events.md).
+
+## What can go wrong
+
+| Symptom                                              | Cause and fix                                                                                                                                                                                                                           |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``no method named `run` found for struct `Host` ``   | No [feature gate](concepts.md#feature-gate) chosen. Add `.entitlement(omale::Open)` or a provider ([Gating](gating.md)).                                                                                                                |
+| `403 {"error":"not_a_member"}` on `/orgs/acme/tasks` | The caller (`dev` in a debug build) belongs to no org yet. Compose a [directory](concepts.md#directory) module ([Tenancy and auth](tenancy-and-auth.md#memberships)). In tests, the test host can seed members ([Testing](testing.md)). |
+| A 500 on `/orgs/{org_id}/tasks/{id}`                 | Inside `org_scoped` the org id is the first path parameter. Extract `Path<(String, Uuid)>`, not `Path<Uuid>`.                                                                                                                           |
+| Boot fails with `config for module 'tasks': ...`     | The `[tasks]` section does not deserialize into `TasksConfig` (a typo, a wrong type). Fix the file or variable.                                                                                                                         |
+| Routes missing from `/docs`                          | They were built with `aide` directly. Use omale's re-exports (`omale::{get, post, ApiRouter}`).                                                                                                                                         |
+
+## Details
+
+**URLs.** For a route `.api_route("/tasks", ...)` in module `tasks`:
+
+| `mount_at_root`   | in `org_scoped` | Final URL                    |
+| ----------------- | --------------- | ---------------------------- |
+| `false` (default) | no              | `/tasks/tasks`               |
+| `false` (default) | yes             | `/tasks/orgs/{org_id}/tasks` |
+| `true`            | no              | `/tasks`                     |
+| `true`            | yes             | `/orgs/{org_id}/tasks`       |
+
+Root-mounted modules share one path space, so choose their paths together.
+
+**Migrations.** They run as the module's own role under a Postgres lock;
+several instances starting together apply each one once. An older binary still
+starts against a database migrated by a newer one, which allows a rollback. Add
+columns and tables in one release, and remove old ones in a later release. A
+binary refuses to start if the database has a migration it does not know that is
+older than its own latest one.
+
+**Config.** Layering of defaults, files and variables is in
+[Deploying](deploying.md#configuration).
+
+**Ops and schedules.** An op gets the same database, config and wiring as a
+serving instance. It starts no relay and no schedule: a live one is never
+disturbed. `my-product op` lists every op. Each schedule firing runs once across
+all instances. A run whose instance dies restarts elsewhere, so keep handlers
+idempotent (safe to run twice). `[tasks.schedules] purge-stale = "off"` disables
+one.
