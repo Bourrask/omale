@@ -220,6 +220,9 @@ for desktop and standalone installs
   schedules and wiring.
 - [Testing](docs/testing.md): the test host and driven delivery.
 - [Deploying](docs/deploying.md): environment, config, ops, metrics.
+- [Declared resources](docs/declared.md): config as code for module resources.
+- [Operations](docs/operations.md): backup and restore, credentials, failover,
+  upgrades.
 - [Frontends](docs/frontends.md): module UIs and the shell.
 - [Helm chart](charts/omale/README.md): values for Kubernetes.
 

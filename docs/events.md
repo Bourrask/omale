@@ -207,7 +207,7 @@ breaking change bumps `const SCHEMA_VERSION: u16` and implements
 `fn upcast(from, payload)` to rewrite older JSON, so rows already in outboxes
 and dead-letter tables still decode. A bump without `upcast` dead-letters old
 events with a named error; a payload newer than the binary is refused. Guard
-shapes with [schema snapshots](testing.md#event-schema-snapshots).
+shapes with [schema snapshots](testing.md#testing-event-versions).
 
 ## NATS
 

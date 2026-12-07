@@ -119,22 +119,66 @@ a module joining late), pass `first.database_url()` to
 `omale::testing::spawn_on(other_host, &url)`. Never create a database by hand
 in a test: the test host does not drop what it did not create.
 
-## Event schema snapshots
+## Testing event versions
 
-An event's shape is a contract; snapshot its JSON schema in a plain test:
+An event's shape is a contract with every consumer and with rows already stored.
+A breaking change bumps `SCHEMA_VERSION` and adds an `upcast` that rewrites
+older payloads ([Events](events.md#changing-an-event)). Two tests guard it. A
+schema snapshot catches a shape change without a bump. An injected old payload
+proves the upcast.
 
 ```rust
+use serde_json::{json, Value};
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PriceSet {
+    pub amount: i64,
+    pub currency: String, // new in v2
+}
+
+impl Event for PriceSet {
+    const NAME: &'static str = "price.set";
+    const SCHEMA_VERSION: u16 = 2;
+
+    fn upcast(from: u16, mut payload: Value) -> anyhow::Result<Value> {
+        if from < 2 {
+            payload["currency"] = json!("EUR"); // v1 amounts were euros
+        }
+        Ok(payload)
+    }
+}
+
 #[test]
 fn event_schemas_are_stable() -> anyhow::Result<()> {
-    omale::testing::assert_event_schema::<TaskCreated>("tests/event-schemas")
+    omale::testing::assert_event_schema::<PriceSet>("tests/event-schemas")
+}
+
+#[tokio::test]
+async fn a_v1_price_still_delivers() -> anyhow::Result<()> {
+    let app = omale::testing::spawn(host()).await?;
+    let mut env = app.envelope::<PriceSet>(uuid::Uuid::new_v4(), "pricing");
+    env.schema_version = 1;
+    app.deliver_raw(&env, &json!({ "amount": 5 })).await?;
+    assert!(app.dead_letters().await?.is_empty());
+    let (_, body) = app.req("GET", "/pricing/last", Some("dev"), None).await?;
+    assert_eq!(body["currency"], "EUR");
+    Ok(())
 }
 ```
 
-The first run writes `tests/event-schemas/task.created.v1.json`; commit it.
-Later runs fail when the shape changes while `SCHEMA_VERSION` stays the same.
-A breaking change bumps the version and adds an `upcast`
-([Events](events.md#changing-an-event)), which snapshots to a new file. For an
-additive change, delete the stale snapshot and rerun.
+- `assert_event_schema` needs no database. Its first run writes
+  `tests/event-schemas/price.set.v2.json`; commit it. It fails when the shape
+  changes while `SCHEMA_VERSION` stays the same. A bump snapshots to a new
+  file and keeps the old one. For an additive change (a new
+  `#[serde(default)]` field), delete the stale snapshot and rerun.
+- `envelope::<E>(event_id, source)` builds the envelope the producer
+  `source` would publish; set `schema_version` (or `org`) before
+  `deliver_raw(&env, &payload)` hands it to every consumer. Without the
+  `upcast`, the old payload dead-letters with a named error.
+
+To set up rows a test needs, `as_module("tasks", sql)` runs SQL as the
+module's role with no org bound, so it fails on an org table under row-level
+security. `as_module_org("tasks", "acme", sql)` binds the org first.
 
 `omale::testing::capture_traces()` (feature `otel`) records emitted spans. The fixtures in
 `crates/omale-conformance/src/` are small complete modules worth reading.

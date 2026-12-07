@@ -1,8 +1,28 @@
 # Deploying
 
-An omale product is one binary. The same binary serves, runs ops, and can be
-sliced across deployments; everything a deployment decides comes from the
-environment and config files. This page is the reference for both.
+An omale product is one binary. The same binary serves traffic and runs
+[ops](concepts.md#ops). The environment and config files decide everything else.
+This page lists what a deployment sets. [Operations](operations.md) covers
+backups, credentials, failover and upgrades.
+
+## Minimum production setup
+
+1. A Postgres database and an owner role with `CREATEROLE` that owns the
+   database. It does not need superuser.
+2. `OMALE_DATABASE_URL` pointing at that database as the owner.
+3. `OMALE_AUTH=proxy` behind an auth proxy, unless the binary installs its own
+   authenticator. A release build refuses to boot without one.
+4. `OMALE_ADDR` for the app listener. Set `OMALE_OPERATOR_ADDR` too if you want
+   the [operator](concepts.md#operator) pages and `/metrics`, and keep that port
+   off the public ingress.
+5. `OMALE_METRICS_TOKEN`. `/metrics` then requires it as a bearer token.
+6. `my-product op host migrate` as a deploy step before each rollout.
+7. Settings in TOML files under `OMALE_CONFIG_DIR`, secrets in env.
+8. `max_connections` in Postgres large enough for every instance (see
+   [Configuration](#configuration)).
+
+On Kubernetes, [`charts/omale`](../charts/omale/README.md) covers items 2 to 7.
+The database and its `max_connections` stay yours.
 
 ## Environment
 
@@ -54,7 +74,7 @@ The host's tables live in schema `omale`:
 | --- | --- |
 | `deployment` | the deployment id minted on first boot |
 | `membership` | who belongs to which org, folded from the directory |
-| `grants` | entitlement grants, folded from the processors |
+| `grants` | entitlement grants, folded from the authorities |
 | `dlq` | dead letters with their full envelope |
 | `relay_lease` | each module relay's leader and fencing epoch |
 | `relay_checkpoint` | each module's last relayed outbox seq (`Log` source) |
@@ -141,8 +161,7 @@ tags = ["shelf:tag/urgent"]         # reference: "module:kind/key"
   one is orphaned (editable again) unless `prune = true`.
 - `[host] apply_declared = "boot"` applies at every boot instead; it never
   deletes, and with `declared_generation` set it stands down on older files.
-- The module side (the `Kind` trait):
-  [`crates/omale-conformance/src/declared.rs`](../crates/omale-conformance/src/declared.rs).
+- Writing a kind, and the ops in detail: [Declared resources](declared.md).
 
 ## HTTP surface, metrics, tracing
 
