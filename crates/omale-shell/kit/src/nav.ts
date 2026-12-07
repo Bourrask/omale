@@ -10,7 +10,6 @@ export type Localized = Record<string, string>;
  *  ones sort after these (`settings` stays last) and title-case their id. */
 export const DEFAULT_SECTIONS: readonly { id: string; label: Localized }[] = [
   { id: "product", label: { en: "Product", fr: "Produit" } },
-  { id: "billing", label: { en: "Billing", fr: "Facturation" } },
   { id: "operations", label: { en: "Operations", fr: "Exploitation" } },
   { id: "other", label: { en: "Other", fr: "Autres" } },
   { id: "settings", label: { en: "Settings", fr: "Paramètres" } },

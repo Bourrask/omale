@@ -93,8 +93,8 @@ describe("navTree", () => {
       tree.map((s) => [s.id, s.nodes.map((n) => n.path)]),
       [
         ["product", ["/ui/vault"]],
-        ["billing", ["module:billing"]],
         ["other", ["/ui/monitor"]],
+        ["billing", ["module:billing"]],
         ["team", ["/ui/desk"]],
       ],
     );
@@ -107,7 +107,7 @@ describe("navTree", () => {
         ["/ui/desk/tasks", true, "/desk/b/tasks"],
       ],
     );
-    assert.equal(tree[2]!.nodes[0]!.icon, null, "old-shape entry: no icon");
+    assert.equal(tree[1]!.nodes[0]!.icon, null, "an entry without an icon");
     assert.equal(tree[0]!.nodes[0]!.children[0]!.locked, true);
   });
 
@@ -127,7 +127,7 @@ describe("navTree", () => {
       ],
     );
     assert.equal(sectionLabel(tree[0]!, "fr"), "Exploitation");
-    assert.equal(sectionLabel(tree[1]!, "fr"), "Facturation", "kit default label");
+    assert.equal(sectionLabel(tree[1]!, "fr"), "Billing", "a section outside the defaults title-cases its id");
     assert.equal(sectionLabel({ id: "lab-tools", label: null }, "en"), "Lab tools");
   });
 
@@ -150,7 +150,7 @@ describe("navTree", () => {
 
   it("knows the curated sections", () => {
     const ids = DEFAULT_SECTIONS.map((s) => s.id);
-    assert.deepEqual(ids, ["product", "billing", "operations", "other", "settings"]);
+    assert.deepEqual(ids, ["product", "operations", "other", "settings"]);
     for (const s of DEFAULT_SECTIONS) assert.ok(s.label.en && s.label.fr, s.id);
   });
 
@@ -167,9 +167,9 @@ describe("navPages", () => {
       pages.map((p) => [p.path, p.label, p.trail, p.locked]),
       [
         ["/ui/vault/keys", "Keys", ["Produit", "Vault"], true],
-        ["/ui/billing/subscriptions", "Subscriptions", ["Facturation", "Billing"], false],
-        ["/ui/billing/quotes", "Quotes", ["Facturation", "Billing"], false],
         ["/ui/monitor", "Monitoring", ["Autres"], false],
+        ["/ui/billing/subscriptions", "Subscriptions", ["Billing", "Billing"], false],
+        ["/ui/billing/quotes", "Quotes", ["Billing", "Billing"], false],
         ["/ui/desk/tickets", "Tickets", ["Team", "Bureau"], false],
         ["/ui/desk/tasks", "Tâches", ["Team", "Bureau"], true],
       ],
