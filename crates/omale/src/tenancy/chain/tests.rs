@@ -17,7 +17,50 @@ fn resolve(
         OperatorPolicy::default(),
         move |k| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()),
         release,
+        true,
     )
+}
+
+/// Everything logged at warn or above while `f` runs.
+fn warnings(f: impl FnOnce()) -> String {
+    #[derive(Clone, Default)]
+    struct Buf(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Buf {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let buf = Buf::default();
+    let out = buf.clone();
+    let sub = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(move || out.clone())
+        .finish();
+    tracing::subscriber::with_default(sub, || {
+        // A parallel test may have cached the callsite as disabled before
+        // this subscriber existed.
+        tracing::callsite::rebuild_interest_cache();
+        f()
+    });
+    let bytes = buf.0.lock().unwrap().clone();
+    String::from_utf8(bytes).unwrap()
+}
+
+#[test]
+fn the_dev_warning_is_for_serving_only() {
+    let env = |_: &str| None;
+    let serving = warnings(|| {
+        resolve_chain(vec![], OperatorPolicy::default(), env, false, true).unwrap();
+    });
+    assert!(serving.contains("auth: dev"), "{serving}");
+    let op = warnings(|| {
+        resolve_chain(vec![], OperatorPolicy::default(), env, false, false).unwrap();
+    });
+    assert!(!op.contains("auth: dev"), "{op}");
 }
 
 async fn subject(chain: &AuthChain, p: &Parts) -> Result<Option<Subject>, ()> {

@@ -54,6 +54,7 @@ pub(super) fn auth_chain(host: &mut Host<Gated>) -> anyhow::Result<AuthChain> {
         std::mem::take(&mut host.operator_policy),
         |k| std::env::var(k).ok(),
         !cfg!(debug_assertions),
+        !host.op_mode,
     )
 }
 

@@ -47,6 +47,7 @@ fn resolve_authenticators(
     explicit: Vec<Box<dyn Authenticator>>,
     env: impl Fn(&str) -> Option<String>,
     release: bool,
+    serving: bool,
 ) -> anyhow::Result<Vec<Box<dyn Authenticator>>> {
     let env = trimmed(env);
     let set: Vec<&str> = AUTH_ENV
@@ -76,13 +77,17 @@ fn resolve_authenticators(
         None => "dev".into(),
     };
     match mode.as_str() {
-        "dev" => dev_authenticator(set, release),
+        "dev" => dev_authenticator(set, release, serving),
         "proxy" => proxy_authenticator(&env),
         other => anyhow::bail!("OMALE_AUTH='{other}'; expected 'dev' or 'proxy'"),
     }
 }
 
-fn dev_authenticator(set: Vec<&str>, release: bool) -> anyhow::Result<Vec<Box<dyn Authenticator>>> {
+fn dev_authenticator(
+    set: Vec<&str>,
+    release: bool,
+    serving: bool,
+) -> anyhow::Result<Vec<Box<dyn Authenticator>>> {
     anyhow::ensure!(
         !release,
         "OMALE_AUTH=dev is refused in a release build: the dev authenticator lets any \
@@ -97,9 +102,12 @@ fn dev_authenticator(set: Vec<&str>, release: bool) -> anyhow::Result<Vec<Box<dy
         "{} set, but auth resolved to dev (debug-build default); set OMALE_AUTH=proxy",
         proxy_knobs.join(", ")
     );
-    tracing::warn!(
-        "auth: dev. X-Debug-Subject picks the identity (default 'dev'); debug builds only"
-    );
+    // An op serves no HTTP, so nobody can claim an identity through it.
+    if serving {
+        tracing::warn!(
+            "auth: dev. X-Debug-Subject picks the identity (default 'dev'); debug builds only"
+        );
+    }
     Ok(vec![Box::new(DevAuthenticator::default())])
 }
 
@@ -195,9 +203,10 @@ pub(crate) fn resolve_chain(
     mut operators: OperatorPolicy,
     env: impl Fn(&str) -> Option<String>,
     release: bool,
+    serving: bool,
 ) -> anyhow::Result<AuthChain> {
     let from_env = explicit.is_empty();
-    let authenticators = resolve_authenticators(explicit, &env, release)?;
+    let authenticators = resolve_authenticators(explicit, &env, release, serving)?;
     if from_env {
         operators_from_env(&mut operators, &trimmed(&env))?;
     }
