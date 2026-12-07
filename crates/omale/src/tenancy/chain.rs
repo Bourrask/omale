@@ -145,7 +145,7 @@ fn with_proxy_headers(
     a
 }
 
-// Just log lines behind plain branches; tracing's macro expansion is what scores.
+// Only log calls behind plain branches: the complexity lint counts tracing's macro expansion.
 #[allow(clippy::cognitive_complexity)]
 fn log_proxy_enforcement(a: &Oauth2ProxyAuthenticator) {
     if a.verifies_proxy() {
@@ -243,7 +243,7 @@ fn operators_from_env(
     Ok(())
 }
 
-// Just log lines behind plain branches; tracing's macro expansion is what scores.
+// Only log calls behind plain branches: the complexity lint counts tracing's macro expansion.
 #[allow(clippy::cognitive_complexity)]
 fn log_operator_policy(operators: &OperatorPolicy) {
     if !operators.ids.is_empty() {

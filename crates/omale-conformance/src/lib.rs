@@ -1,4 +1,4 @@
-//! The guarantee suite: omale's enforced rules defended against regression.
+//! The guarantee suite: regression tests for omale's enforced rules.
 //!
 //! - `tests/conformance/`: one test binary, a module per guarantee, grouped
 //!   by area (events, storage, host, access, frontend, testing).

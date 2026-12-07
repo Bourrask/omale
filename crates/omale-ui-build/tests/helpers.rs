@@ -56,8 +56,8 @@ fn install_needed_until_stamped_and_again_when_the_lockfile_moves() {
     install::stamp(&d);
     assert!(!install::needed(&d), "fresh install");
 
-    // Back-date the stamp: file times come from the kernel's coarse clock,
-    // so a lockfile written right after the stamp can carry the very same
+    // Back-date the stamp: file times come from the kernel's coarse clock;
+    // a lockfile written right after the stamp can carry the same
     // mtime and read as not newer.
     age(&d.join("node_modules/.omale-ui-build-installed"), 30);
     write(

@@ -3,7 +3,7 @@
 # reference server (examples/basic) as the product image.
 #
 #   charts/test/e2e-kind.sh            # builds the image, runs, deletes the cluster
-#   KEEP_CLUSTER=1 charts/test/e2e-kind.sh   # leave it up for poking around
+#   KEEP_CLUSTER=1 charts/test/e2e-kind.sh   # keep the cluster for inspection
 #
 # Needs docker, kind, kubectl, helm, curl. Proves: pods ready, /health/ready
 # 200 on the app Service, /metrics 200 with the token (401 without) on the

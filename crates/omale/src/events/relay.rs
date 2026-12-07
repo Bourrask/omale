@@ -92,7 +92,7 @@ pub(crate) async fn relay_tick(
 
     // No commit-visibility fence needed here: an in-flight producer's rows
     // are not yet visible, and with no checkpoint to move past them they are
-    // simply picked up by a later tick.
+    // picked up by a later tick.
     let rows: Vec<OutboxRow> = sqlx::query_as(&format!(
         "SELECT o.seq, o.event_id, o.subject, o.schema_version, o.correlation_id, o.payload, \
                 o.org, o.actor, o.actor_operator, o.traceparent \
@@ -381,7 +381,7 @@ impl RelayTask {
         self.metrics.relay_active(self.module, false);
     }
 
-    // Just log lines behind plain branches; tracing's macro expansion is what scores.
+    // Only log calls behind plain branches: the complexity lint counts tracing's macro expansion.
     #[allow(clippy::cognitive_complexity)]
     async fn release(&self, epoch: i64) {
         let module = self.module;

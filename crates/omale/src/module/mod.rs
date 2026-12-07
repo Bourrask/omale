@@ -19,8 +19,8 @@ use crate::host::AppCtx;
 /// The module's `name()`.
 pub type ModuleId = &'static str;
 
-/// Everything but `name` and `Config` has a default, so a simple module stays
-/// simple.
+/// Everything but `name` and `Config` has a default: a module implements
+/// only what it uses.
 ///
 /// Methods taking `ModuleCtx<Self>` carry `where Self: Sized`: the host calls
 /// them at `.module(m)` time while the concrete type is known, then erases.

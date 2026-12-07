@@ -169,7 +169,7 @@ async fn manifest_lists_exactly_the_composed_modules() -> anyhow::Result<()> {
     let (status, doc_b) = b.req("GET", "/manifest.json", Some("alice"), None).await?;
     assert_eq!(status, 200);
 
-    // A module not composed into this product is simply absent, so the shell
+    // A module not composed into this product is absent; the shell
     // needs no hand-maintained module list.
     assert_eq!(
         ids(&doc_a),

@@ -1,4 +1,4 @@
-//! Per-module roles and row-level security, defended as security claims
+//! Per-module roles and row-level security, tested as security claims
 //! rather than happy-path filtering.
 
 use omale::{DevAuthenticator, Host, Open, OrgId};

@@ -21,7 +21,7 @@ impl Module for StandIn {
 impl TestApp {
     /// Grants `features` to `subject` as `authority` would, through the same
     /// trusted delivery a real grant takes. `authority` must be listed in
-    /// `.authorities([...])` and composed (a [`StandIn`] will do).
+    /// `.authorities([...])` and composed (a [`StandIn`] suffices).
     pub async fn grant(
         &self,
         authority: &str,

@@ -47,7 +47,7 @@ function writeStored(key: string, value: string | null) {
 }
 
 /** The stored choice while the caller still belongs to it, else their first
- *  org. `setOrg` emits `"org-changed"` only when the org actually changes. */
+ *  org. `setOrg` emits `"org-changed"` only when the org changes. */
 export function useCurrentOrg(
   me: Me | null,
   opts: { storageKey?: string; events?: EventBus } = {},

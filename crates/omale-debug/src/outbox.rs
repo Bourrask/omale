@@ -51,7 +51,7 @@ pub(crate) async fn api_outbox(State(c): State<Arc<Console>>) -> Json<Value> {
 }
 
 /// One event's fate per consumer (never arrived, deduped, processed,
-/// rejected): the most common question about an event system. Inboxes store
+/// rejected). Inboxes store
 /// only the acknowledgement; dead letters come from the host DLQ.
 pub(crate) async fn api_event(
     State(c): State<Arc<Console>>,

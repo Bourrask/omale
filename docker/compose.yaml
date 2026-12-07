@@ -34,7 +34,7 @@ services:
         condition: service_healthy
 
   # Stands in for oauth2-proxy: every request arrives as dev@local. Swap for
-  # a real oauth2-proxy (setting the same secret header) to log in for real.
+  # an oauth2-proxy setting the same secret header to authenticate real users.
   proxy:
     image: caddy:2-alpine
     command: >-

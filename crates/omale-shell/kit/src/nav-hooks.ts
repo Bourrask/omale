@@ -3,7 +3,7 @@ import { BADGE_REFRESH_MS, fetchBadges } from "./nav";
 import type { NavBadge } from "./types";
 
 /** Refreshed on mount, every `intervalMs` and on window focus, one request
- *  per distinct URL. A URL that fails simply has no badge. */
+ *  per distinct URL. A URL that fails has no badge. */
 export function useNavBadges(urls: readonly string[], intervalMs: number = BADGE_REFRESH_MS): Record<string, NavBadge> {
   const key = [...new Set(urls)].sort().join("\n");
   const [badges, setBadges] = useState<Record<string, NavBadge>>({});

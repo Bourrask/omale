@@ -56,7 +56,7 @@ impl ConfigDoc {
 }
 
 /// A file section naming no registered module only warns, because one file
-/// legitimately serves several binaries of a product; a `.config_value` naming
+/// can serve several binaries of a product; a `.config_value` naming
 /// one fails, because that is a typo in code.
 pub(crate) fn resolve(src: Sources<'_>, registered: &[&'static str]) -> anyhow::Result<Resolved> {
     let mut modules: Vec<&'static str> = registered.to_vec();

@@ -213,7 +213,7 @@ pub type ProjectFuture<'a> =
 /// `org` binds each attempt's transaction: `Some(org)` for an aggregate that
 /// belongs to an org (from an `OrgScope`, `Some(scope.org())`), and the
 /// projection may touch org tables and every event it enqueues carries the
-/// org to its consumers; `None` for a genuinely global aggregate, whose
+/// org to its consumers; `None` for a global aggregate, whose
 /// events reach consumers unbound.
 pub async fn exec<A, M, D, P>(
     mc: &ModuleCtx<M>,

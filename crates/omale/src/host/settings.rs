@@ -14,7 +14,7 @@ impl Host<Ungated> {
     }
 
     /// The modules allowed to issue records whose type declares
-    /// `Trust::Authorities` (grants, …): a licence file, an admin tool, a
+    /// `Trust::Authorities` (grants, …): a licence file, an operator tool, a
     /// rollout rule, a payment flow. Such records are believed only from them.
     pub fn authorities(mut self, ids: impl IntoIterator<Item = ModuleId>) -> Self {
         self.authorities.extend(ids);

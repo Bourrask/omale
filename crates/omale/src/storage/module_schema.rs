@@ -159,7 +159,7 @@ pub(crate) struct ModuleSpec<'a> {
 }
 
 /// The module's pool connects as its own non-superuser role, which is what
-/// makes row-level security bite: superusers and table owners bypass
+/// makes row-level security apply: superusers and table owners bypass
 /// policies.
 pub(crate) async fn provision_module(
     env: &Provisioning<'_>,

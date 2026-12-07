@@ -412,7 +412,7 @@ async fn event_store_streams_and_events_are_inspectable() -> anyhow::Result<()> 
 
     let router = omale_debug::console(app.debug_source());
 
-    // Stream summaries, only for modules that actually have an event store.
+    // Stream summaries, only for modules that have an event store.
     let (s, es) = get_json(&router, "/_debug/api/es").await;
     assert_eq!(s, 200);
     let modules = es.as_array().unwrap();

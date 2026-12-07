@@ -22,7 +22,7 @@ export interface RemoteWidgetProps<P extends object = Record<string, never>> {
    *  the module shows its own teaser; any other node renders in its place. */
   whenLocked?: "hide" | "render" | ReactNode;
   /** Rendered when the module is not composed or lists no such widget.
-   *  Default: nothing, so a composite page simply leaves it out. */
+   *  Default: nothing. */
   absent?: ReactNode;
   loading?: ReactNode;
 }

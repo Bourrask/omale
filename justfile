@@ -90,7 +90,7 @@ test-ui-crates: db-up
     cargo test -p omale-shell -p omale-debug -p omale-ui-build --all-features
     just db-sweep
 
-# Just the guarantee suite: conformance tests, compile-fail, and the binaries
+# Only the guarantee suite: conformance tests, compile-fail, and the binaries
 # that need a process of their own.
 test-conformance: db-up
     OMALE_TEST_DATABASE_URL="{{pg_url}}" cargo test -p omale-conformance

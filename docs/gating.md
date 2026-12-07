@@ -5,9 +5,9 @@ unlocked for an org. You need it for plan tiers, paid add-ons, licence files and
 rollout flags. See [feature gate](concepts.md#feature-gate) for the idea in
 short.
 
-A feature can be a rollout flag, an add-on unlocked by a licence file, a
-capability an admin hands to one org, or a plan tier. The mechanism is the
-same: a module requires `reports.export`, and some trusted module grants it.
+A module declares the features it needs. The host decides, per request, whether
+the caller has them. Modules never check permissions themselves, and
+operators need no per-module bypass.
 
 ## Choose a gate
 

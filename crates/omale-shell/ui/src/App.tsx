@@ -110,7 +110,7 @@ export function App({ config }: { config: ShellConfig }) {
   const label = (i: NavItem) => navLabel(i, shell.locale);
   const fallback = items.find((i) => !i.locked);
 
-  // Unknown paths land on the first available page; keep the URL honest.
+  // Unknown paths land on the first available page; replace the URL to match.
   useEffect(() => {
     if (!matched && fallback) navigate(fallback.path, true);
   }, [matched, fallback, navigate]);

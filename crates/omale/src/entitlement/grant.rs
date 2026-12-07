@@ -8,7 +8,7 @@ use super::{Check, CheckSubject, Entitlement, Level, Verdict};
 use crate::events::{DeliverFn, Delivery, Envelope, Event, Trust};
 use crate::tenancy::{OrgId, SubjectId};
 
-/// Emitted by authority modules (a licence import, an admin tool, a rollout
+/// Emitted by authority modules (a licence import, an operator tool, a rollout
 /// rule, a payment flow, …) and believed only from them. An event rather than
 /// a call: enforcement reads local state and never round-trips the issuer.
 /// Each grant is the current truth for its (source, scope): re-emitting

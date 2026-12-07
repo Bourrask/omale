@@ -31,10 +31,7 @@ async fn the_quickstart_works_for_the_default_dev_subject() -> anyhow::Result<()
             Some(serde_json::json!({"title": "hello"})),
         )
         .await?;
-    assert_eq!(
-        status, 201,
-        "dev is a member of acme out of the box: {body}"
-    );
+    assert_eq!(status, 201, "dev is a member of acme by default: {body}");
 
     let (status, body) = app.req("GET", "/orgs/acme/tasks", None, None).await?;
     assert_eq!(status, 200);

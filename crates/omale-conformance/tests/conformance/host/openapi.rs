@@ -28,7 +28,7 @@ async fn same_named_dtos_get_distinct_openapi_components() -> anyhow::Result<()>
         "both Widget types documented, disambiguated: {widget_names:?}"
     );
 
-    // And they are genuinely the two different shapes, not one duplicated.
+    // And they are the two different shapes, not one duplicated.
     let bodies: Vec<String> = widget_names
         .iter()
         .map(|k| schemas[k.as_str()]["properties"].to_string())

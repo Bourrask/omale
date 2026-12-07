@@ -1,6 +1,6 @@
 # Local dev stack: Postgres + the reference server (examples/basic) under
 # cargo-watch, hot-reloading from the host mount. Framework work mostly runs
-# through `just test`; this is for poking a live server (OpenAPI at /docs).
+# through `just test`; this serves a running instance to inspect (OpenAPI at /docs).
 #
 #   API  http://localhost:8080
 #   DB   localhost:5433          (same convention as the just recipes)

@@ -3,7 +3,7 @@ name = "omale"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "An empty vessel: the tools to build a service, and nothing that is a service."
+description = "A framework for composing products from modules that integrate only through events."
 
 [features]
 # Test-host support (in-crate so it can reach host internals): `omale::testing`.

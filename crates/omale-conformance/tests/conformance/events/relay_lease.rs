@@ -1,5 +1,5 @@
 //! One serving instance relays a module's outbox at a time, and a dead or
-//! stopped holder is replaced. The fencing epoch is defended in `relay.rs`.
+//! stopped holder is replaced. The fencing epoch is tested in `relay.rs`.
 
 use std::future::Future;
 use std::time::Duration;

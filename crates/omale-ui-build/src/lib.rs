@@ -17,7 +17,7 @@ pub mod install;
 /// The text a repo compiling upstream UI sources keeps as its root
 /// `.pnpmfile.cjs`. It links `.deps/<name>` (named in the root package.json's
 /// `uiUpstreams`) to the checkout cargo resolved for that upstream: a UI
-/// always compiles the upstream sources of the very version its Rust side
+/// always compiles the upstream sources of the version its Rust side
 /// links, and a lone clone needs nothing beyond cargo's own fetch.
 pub const PNPMFILE: &str = include_str!("../pnpmfile.cjs");
 

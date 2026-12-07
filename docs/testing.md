@@ -54,16 +54,11 @@ async fn creating_a_task_counts_it() -> anyhow::Result<()> {
 }
 ```
 
-- `spawn` takes the same `Host<Gated>` as the binary, so contract
-  validation, migrations and config resolution run as in production.
-- Install `DevAuthenticator` explicitly. `req(method, path, subject, body)`
-  sends the subject as `X-Debug-Subject`; `req_headers` sends any headers;
-  `operator_req` targets the operator listener.
-- `seed_membership(org, subject, role)` writes the host's membership table
-  directly, so it needs no directory composed. Modules that replicate
-  `MembershipChanged` never see it: deliver the record instead, from a
-  declared directory (`.module(StandIn("members")).directory("members")`
-  will do), since the host ignores it from any other module.
+`req(method, path, subject, body)` sends the [subject](concepts.md#subject) as
+`X-Debug-Subject`, so install `DevAuthenticator` explicitly. `seed_membership`
+writes the host's membership table directly. The task's event waits in the
+`tasks` [outbox](concepts.md#outbox-and-inbox) until `drain()` runs the
+[relay](concepts.md#relay).
 
 ## Driving delivery
 
@@ -160,19 +155,41 @@ async fn a_v1_price_still_delivers() -> anyhow::Result<()> {
 }
 ```
 
-- `assert_event_schema` needs no database. Its first run writes
-  `tests/event-schemas/price.set.v2.json`; commit it. It fails when the shape
-  changes while `SCHEMA_VERSION` stays the same. A bump snapshots to a new
-  file and keeps the old one. For an additive change (a new
-  `#[serde(default)]` field), delete the stale snapshot and rerun.
-- `envelope::<E>(event_id, source)` builds the envelope the producer
-  `source` would publish; set `schema_version` (or `org`) before
-  `deliver_raw(&env, &payload)` hands it to every consumer. Without the
-  `upcast`, the old payload dead-letters with a named error.
+`assert_event_schema` needs no database. Its first run writes
+`tests/event-schemas/price.set.v2.json`. Commit it.
+`envelope::<E>(event_id, source)` builds the [envelope](concepts.md#envelope)
+`source` would publish. Set `schema_version` (or `org`) on it, then
+`deliver_raw` hands it to every consumer.
 
-To set up rows a test needs, `as_module("tasks", sql)` runs SQL as the
-module's role with no org bound, so it fails on an org table under row-level
-security. `as_module_org("tasks", "acme", sql)` binds the org first.
+## What can go wrong
 
-`omale::testing::capture_traces()` (feature `otel`) records emitted spans. The fixtures in
-`crates/omale-conformance/src/` are small complete modules worth reading.
+| Symptom                                                       | Cause and fix                                                                                                                                    |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A [replica](concepts.md#replica) never sees `seed_membership` | It writes the host's table only. Deliver `MembershipChanged` from a declared directory, e.g. `.module(StandIn("members")).directory("members")`. |
+| Boot fails naming an authority                                | Compose `StandIn("<name>")` for it.                                                                                                              |
+| `assert_event_schema` fails                                   | The shape changed with the same `SCHEMA_VERSION`. Bump it and add an `upcast`.                                                                   |
+| An old payload dead-letters                                   | The `upcast` is missing. The dead letter names the error.                                                                                        |
+| `as_module` fails on an org table                             | No org is bound. Use `as_module_org("tasks", "acme", sql)`.                                                                                      |
+| Test databases pile up                                        | A process was killed. Run `just db-sweep`.                                                                                                       |
+
+## Details
+
+- **Throwaway databases.** Each `spawn` creates an `omale_test_<uuid>` database
+  with its module roles. Both are dropped once the `TestApp` and everything
+  derived from it are gone, also on panic. `OMALE_TEST_KEEP_DB=1` keeps them.
+- **Two boots, one database.** For an upgrade or a module joining late, pass
+  `first.database_url()` to `omale::testing::spawn_on(other_host, &url)`. Never
+  create a database by hand in a test. The test host only drops what it created.
+- **Schema snapshots.** A version bump snapshots to a new file and keeps the old
+  one. For an additive change (a new `#[serde(default)]` field), delete the
+  stale snapshot and rerun.
+- **Inspecting state.** `staged::<E>()`, `dead_letters()`, `inbox(module)` and
+  `outbox_len(module)`. `module_ctx::<Tasks>("tasks")` returns a module's
+  context to call its functions directly.
+- **SQL as a module.** `as_module("tasks", sql)` runs SQL as the module's own
+  role, with no org bound. `as_module_org` binds one first.
+- **Other requests.** `req_headers` sends any headers. `operator_req` targets
+  the operator listener.
+- **More.** `omale::testing::capture_traces()` (feature `otel`) records emitted
+  spans. The fixtures in `crates/omale-conformance/src/` are small complete
+  modules.

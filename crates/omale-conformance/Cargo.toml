@@ -3,7 +3,7 @@ name = "omale-conformance"
 version.workspace = true
 edition.workspace = true
 publish = false
-description = "Guarantee tests: the framework's enforced rules defended against regression."
+description = "Guarantee tests: regression tests for the framework's enforced rules."
 
 [features]
 # NATS transport tests (tests/nats.rs) need a running nats-server.

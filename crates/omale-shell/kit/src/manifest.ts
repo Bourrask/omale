@@ -94,7 +94,7 @@ export function isWired(manifest: Manifest | null | undefined, moduleId: string,
 }
 
 /** `undefined` when the module is not composed or lists no such widget, and
- *  a composite page simply leaves it out. */
+ *  a composite page leaves it out. */
 export function findWidget(
   manifest: Manifest,
   config: Pick<ShellConfig, "remoteOverrides">,

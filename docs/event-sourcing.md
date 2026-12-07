@@ -52,19 +52,10 @@ pub fn decide(acc: &Account, cmd: &Command) -> anyhow::Result<Vec<AccountEvent>>
 
 ## 2. Run a command
 
-## Running a command
-
-`exec(mc, org, stream, decide, project)` loads the stream, decides, appends at
-the loaded version and projects, all in one transaction. When another writer
-appended first, it reloads and decides again (up to five attempts), so callers
-only see a `VersionConflict` (a 409 through `ApiError`) under heavy contention.
-
-`org` binds the transaction. Pass `Some(scope.org())` for an aggregate that
-belongs to an org: the projection may then touch org tables, and every event
-it enqueues carries the org, so consumers writing org tables run bound to it.
-Pass `None` only for a genuinely global aggregate; its events reach consumers
-unbound, and a consumer touching an org table dead-letters them. Put the org
-in the stream id too: the event store itself is not org-filtered.
+`exec(mc, org, stream, decide, project)` does the whole cycle in one
+transaction. It loads the stream, calls `decide`, appends the new events at the
+loaded version, and calls `project`. If another writer appended first, `exec`
+reloads and decides again, up to five attempts.
 
 ```rust
 async fn withdraw(
@@ -100,12 +91,8 @@ in the stream id too, because the event store itself does not filter by org.
 
 ## 3. Write the projection
 
-`project(tx, events)` runs only in the winning attempt and receives just the
-newly appended events: not the folded state, not the new version. Keep read
-models incremental (`UPDATE ... SET balance = balance + $1`), or carry what
-the read model needs inside the events. `exec` returns the new version after
-the commit. Integration events for other modules are enqueued here, so they
-commit with the append:
+`project(tx, events)` updates read models and enqueues events for other modules.
+They commit with the append.
 
 ```rust
 async fn project(tx: &mut ModuleTx<'static, Bank>, account: String, events: &[AccountEvent])

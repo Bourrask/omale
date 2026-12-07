@@ -315,7 +315,7 @@ async fn recover(pool: &PgPool, ctx: &AppCtx, s: &Resolved, slot: DateTime<Utc>,
 }
 
 /// One recovery attempt; `true` once there is nothing left to watch.
-// Just log lines behind plain branches; tracing's macro expansion is what scores.
+// Only log calls behind plain branches: the complexity lint counts tracing's macro expansion.
 #[allow(clippy::cognitive_complexity)]
 async fn recovered(
     pool: &PgPool,

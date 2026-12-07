@@ -155,31 +155,52 @@ ones are left out.
 
 **Dev server overrides.**
 `[shell] remote_overrides.tasks = "http://127.0.0.1:5180/src/user.tsx"` loads
-one remote's user entry from its Vite dev server (`pnpm run dev` in its
-`ui/`). Overrides are per surface, and each listener reads only its own: a
-bare string is the user surface alone; `remote_overrides.tasks.user` and
-`remote_overrides.tasks.operator` set each one (env
-`OMALE_CFG_SHELL__REMOTE_OVERRIDES__TASKS__OPERATOR`), the operator one
-pointing at the same server's `src/operator.tsx`.
-Any nested config key takes one `__` per level in env:
-`OMALE_CFG_<MODULE>__<KEY>__<SUBKEY>`. Segments are lowercased, so a map key
-with capitals or `-` needs a config file.
+the user entry from the remote's Vite dev server (`pnpm run dev` in its `ui/`).
+A bare string sets the user surface. `remote_overrides.tasks.user` and
+`remote_overrides.tasks.operator` set each one, and each listener reads only its
+own. In env: `OMALE_CFG_SHELL__REMOTE_OVERRIDES__TASKS__OPERATOR`
+([configuration](deploying.md#configuration)).
 
-A product wanting its own chrome writes a module serving its own SPA with
-`omale_shell::Bundle::new(&UI, "/_web/")` (`router(config, Listener::App)`
-and `Listener::Operator`, `check("web")` in `start`), built with
-`omaleShell({ base: "/_web/" })` from `@omale/shell-kit/vite`; the two bases
-must match. With `icon: "favicon.svg"` (a file of the Vite public dir) the
-page links it as its icon and `Bundle` also answers `/favicon.ico` with it.
- The kit's runtime (`fetchManifest`, `navItems`, `navTree`,
-`RemotePage`, `RemoteWidget`, `useShellBase`) does the rest.
-[`crates/omale-shell/ui`](../crates/omale-shell/ui) is a complete shell on
-the kit and the simplest starting point.
+**A product's own shell.** Write a module serving its own SPA with
+`omale_shell::Bundle::new(&UI, "/_web/")` (`router(config, Listener::App)` and
+`Listener::Operator`, `check("web")` in `start`). Build it with
+`omaleShell({ base: "/_web/" })` from `@omale/shell-kit/vite`. The two bases
+must match. With `icon: "favicon.svg"` (a file of the Vite public dir), `Bundle`
+also answers `/favicon.ico`. From the kit's runtime, `fetchManifest` loads
+`/manifest.json`, `navItems` and `navTree` turn it into nav entries and
+sections, `RemotePage` and `RemoteWidget` load and mount remotes, and
+`useShellBase` builds the `shell` object remotes receive. Without
+the `ui` feature, `Bundle`, `ShellConfig` and the shared React constants stay
+available. [`crates/omale-shell/ui`](../crates/omale-shell/ui) is a complete
+shell on the kit to start from.
 
-Remotes style against shadcn's CSS custom properties (HSL triplets used as
-`hsl(var(--primary))`), so they follow the shell's theme. A shell defines all
-of them for light and dark: `--background` and `--foreground`; `--card`,
-`--popover`, `--primary`, `--secondary`, `--muted`, `--accent` and
-`--destructive`, each with a `-foreground` pair; `--border`, `--input`,
-`--ring`; and `--radius` (a length). Reference:
-[`crates/omale-shell/ui/src/styles.css`](../crates/omale-shell/ui/src/styles.css).
+**Theme tokens.** Remotes style against shadcn's CSS custom properties
+(`hsl(var(--primary))`) and follow the shell's theme. A shell of your own
+defines all of them for light and dark, as
+[`crates/omale-shell/ui/src/styles.css`](../crates/omale-shell/ui/src/styles.css)
+does.
+
+**Using the kit from another repo.** `@omale/shell-kit` is not on npm. A product
+repo compiles it from the omale checkout cargo already fetched: the UI builds
+against the kit of the omale version the Rust side links.
+
+- Depend on `omale-ui-build` (a build-dependency of each UI crate) from the same
+  omale source as `omale`.
+- In the root `package.json`, name the upstream and a crate of it in the cargo
+  graph: `"uiUpstreams": { "omale": "omale-ui-build" }`.
+- Copy `crates/omale-ui-build/pnpmfile.cjs` to the repo root as `.pnpmfile.cjs`.
+  The same text is `omale_ui_build::PNPMFILE`. Compare the two in a test to keep
+  the copy current. The cargo and pnpm workspace roots must be the same
+  directory.
+- Depend on the kit through `.deps`, relative to the UI package:
+  `"@omale/shell-kit": "link:../../../.deps/omale/crates/omale-shell/kit"`. Add
+  `/.deps` to `.gitignore`.
+- In `pnpm-workspace.yaml`, set `nodeLinker: hoisted` and
+  `autoInstallPeers: false`. Declare the kit's peers (`react`, `react-dom`,
+  `vite`) in the UI package. Set `"preserveSymlinks": true` in its
+  `tsconfig.json`, since the kit's imports resolve from the consumer.
+
+`.pnpmfile.cjs` points `.deps/<name>` at the checkout `cargo metadata` resolves
+(a git checkout, or a `[patch]` path) before every install, and the link follows
+a version bump. A pnpm-only step therefore needs `cargo` on `PATH`, unless the
+links already exist.
