@@ -1,0 +1,61 @@
+{{- if .Values.metrics.prometheusRule.enabled }}
+{{- $pr := .Values.metrics.prometheusRule -}}
+{{- $sel := printf "namespace=%q, service=~%q" .Release.Namespace (printf "%s.*-operator" (include "omale.fullname" .)) -}}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "omale.fullname" . }}
+  {{- with $pr.namespace }}
+  namespace: {{ . }}
+  {{- end }}
+  labels:
+    {{- include "omale.labels" . | nindent 4 }}
+    {{- with $pr.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ include "omale.fullname" . }}.omale
+      rules:
+        {{- if $pr.defaultRules }}
+        - alert: OmaleDatabaseDown
+          expr: max by (namespace, service) (omale_db_up{ {{- $sel -}} }) == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ "{{ $labels.service }}" }} cannot reach its database"
+        - alert: OmaleDeadLetters
+          expr: max by (namespace, service, module) (omale_dlq_events{ {{- $sel -}} }) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ "{{ $labels.module }}" }} has dead-lettered deliveries"
+            description: "Inspect and replay or drop them from the operator surface."
+        - alert: OmaleRelayLag
+          expr: max by (namespace, service, module) (omale_outbox_oldest_age_seconds{ {{- $sel -}} }) > {{ $pr.outboxLagSeconds }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ "{{ $labels.module }}" }} outbox is not draining"
+        - alert: OmaleScheduleFailing
+          expr: max by (namespace, service, module, schedule) (omale_schedule_failing{ {{- $sel -}} }) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Schedule {{ "{{ $labels.module }}/{{ $labels.schedule }}" }} is failing"
+        - alert: OmaleScheduleStuck
+          expr: max by (namespace, service, module, schedule) (omale_schedule_stuck{ {{- $sel -}} }) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Schedule {{ "{{ $labels.module }}/{{ $labels.schedule }}" }} is stuck"
+        {{- end }}
+        {{- with $pr.extraRules }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+{{- end }}

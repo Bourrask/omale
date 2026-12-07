@@ -1,0 +1,140 @@
+# Deploying
+
+An omale product is one binary. The same binary serves, runs ops, and can be
+sliced across deployments; everything a deployment decides comes from the
+environment and config files. This page is the reference for both.
+
+## Environment
+
+| Variable | Meaning |
+| --- | --- |
+| `OMALE_DATABASE_URL` | the owner connection (required) |
+| `OMALE_ADDR` | app listener, default `127.0.0.1:8080` |
+| `OMALE_OPERATOR_ADDR` | operator listener; unset, operator surfaces are served nowhere |
+| `OMALE_CONFIG_FILE` | one TOML config file |
+| `OMALE_CONFIG_DIR` | config directories, `:`-separated (`;` on Windows); every `*.toml`, in name order |
+| `OMALE_CFG_<MODULE>__<KEY>` | one config value, overriding the files |
+| `OMALE_AUTH` | `dev`, `proxy`, or unset ([Tenancy and auth](tenancy-and-auth.md#authenticators)) |
+| `OMALE_AUTH_USER_HEADER` | proxy: subject header, default `X-Forwarded-Email`, else `X-Forwarded-User` |
+| `OMALE_AUTH_GROUPS_HEADER` | proxy: groups header, default `X-Forwarded-Groups` (comma-separated) |
+| `OMALE_AUTH_OPERATOR_GROUP` | proxy: members of this group are operators |
+| `OMALE_AUTH_TRUSTED_PEERS` | proxy: comma-separated CIDRs allowed to send identity headers |
+| `OMALE_AUTH_PROXY_SECRET`, `OMALE_AUTH_PROXY_SECRET_HEADER` | proxy: shared secret, header default `X-Omale-Proxy-Secret` |
+| `OMALE_AUTH_OPERATORS` | operator subject ids, comma-separated |
+| `OMALE_AUTH_OPERATOR_BY_LISTENER` | `true`: everyone authenticated on the operator listener is an operator |
+| `OMALE_AUTH_OPERATOR_ORG` | members of this org (per the directory) are operators |
+| `OMALE_MODULES` | this instance's module slice, comma-separated (`--modules=` wins) |
+| `OMALE_METRICS_TOKEN` | bearer token required on `/metrics` |
+| `OMALE_CREDENTIAL_KEY` | derive module role passwords instead of storing them |
+| `RUST_LOG` | log filter, default `info`; logs go to stderr |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_*` | export spans and logs over OTLP/HTTP; unset, nothing leaves the process |
+
+A builder call (`.database_url(...)`, `.addr(...)`, ...) beats its variable.
+
+## Database
+
+The owner connection must be able to create schemas and roles: `CREATEROLE`
+and ownership of the database, not superuser. Every boot provisions each
+module's schema and role and runs its migrations idempotently, so replicas
+can start together. Module role passwords are generated on first boot and
+stored readable by the owner only; with `OMALE_CREDENTIAL_KEY` they are
+derived from the key instead (changing it changes every password: restart all
+instances together).
+
+## Configuration
+
+Each module reads its own section, for example `[tasks]`. Later sources win, and
+objects merge key by key:
+
+1. the config struct's `Default`;
+2. `.config_value(module, json)` in the binary;
+3. `OMALE_CONFIG_FILE` (or `.config_file`);
+4. each `OMALE_CONFIG_DIR` directory (or `.config_dirs`), its `*.toml` in name
+   order;
+5. `.config_toml(...)` inline;
+6. `OMALE_CFG_<MODULE>__<KEY>`: module id upper-cased with `-` as `_`, `__`
+   between nested keys. Values parse as JSON scalars, else strings.
+
+A section that fails to deserialize fails the boot. Reserved keys in a module
+section: `schedules` (`[tasks.schedules] purge-stale = "@every 6h"` or
+`"off"`) and `declared`. `[host]` configures the host. Put settings in TOML
+(a ConfigMap mounted as `OMALE_CONFIG_DIR`) and secrets in env.
+
+## Ops
+
+`my-product op` lists every op; `my-product op <module> <name> [key=value ...]`
+runs one with the serving config and wiring, but no relay and no schedule.
+
+| Op | Does |
+| --- | --- |
+| `op host migrate` | provision every module and run migrations, then exit (a deploy step before the rollout) |
+| `op host run-schedule module=<id> name=<schedule>` | run one schedule now; serving instances relay what it stages |
+| `op host rotate-credentials module=<id>` | new stored password for a module role; restart instances after |
+| `op host nats-permissions` | print the NATS user permissions this instance's slice needs |
+| `op config plan\|apply\|export` | declared resources, below |
+
+## Declared resources
+
+Modules can expose kinds of resources operators would otherwise create in a
+UI (tags, lists, templates). A deployment declares them in config files:
+
+```toml
+[shelf.declared.tag.urgent]        # module shelf, kind tag, key urgent
+label = "Urgent"
+color = "red"
+
+[shelf.declared.list.inbox]
+name = "Inbox"
+tags = ["shelf:tag/urgent"]         # reference: "module:kind/key"
+```
+
+- They are validated at boot: an unknown kind, a refused spec or a dangling
+  reference fails it, naming the file and path.
+- `op config plan` diffs files against the database; `apply` reconciles
+  through the module's own code, so its events are emitted; `export` prints
+  UI-made resources as TOML to adopt them.
+- Applied resources are managed: the API refuses edits (409
+  `managed_by_config`) and the UI shows them read-only. Removed from the files,
+  one is orphaned (editable again) unless `prune = true`.
+- `[host] apply_declared = "boot"` applies at every boot instead; it never
+  deletes, and with `declared_generation` set it stands down on older files.
+- The module side (the `Kind` trait):
+  [`crates/omale-conformance/src/declared.rs`](../crates/omale-conformance/src/declared.rs).
+
+## HTTP surface, metrics, tracing
+
+Both listeners serve `/health/live` (200 while serving), `/health/ready` (200
+when the database answers within 2 s, else 503) and `/health/dependencies`
+outside the auth chain, and `/openapi.json`, `/docs`, `/manifest.json` and
+`/_omale/me` inside it. SIGTERM shuts down gracefully and releases relay
+leases. Keep the operator listener off the public ingress.
+
+`/metrics` (operator listener) serves OpenMetrics: HTTP traffic, outbox
+backlog and relay lag, dead letters, schedules, declared-resource drift,
+database and process figures. A module adds its own with
+`mc.metrics().counter("created", "Tasks created")`. Call
+`omale::telemetry::init()` at the top of `main` and keep the guard: a request,
+the events it stages and every reaction share one trace.
+
+## Scaling, Kubernetes, images
+
+Any number of instances can serve one database: each module's relay has one
+leader at a time (a fenced lease) and each schedule slot runs once. Module
+slices that split a produce/consume edge need [NATS](events.md#nats).
+
+[`charts/omale`](../charts/omale/README.md) deploys a product on Kubernetes.
+The root `Dockerfile` builds a static musl binary into a `scratch` image
+(`docker/Dockerfile` is glibc); UI crates need Node and pnpm in the build
+image.
+
+## Embedded Postgres
+
+For desktop and standalone installs, `omale-embedded-pg` runs a Postgres the
+binary owns: `EmbeddedDb::start(DbOptions { root, pinned_major, database,
+install_dir, bundle })`, then `.database_url(db.url())` on the host and
+`app.serve_until(fut)` to stop gracefully without a signal. A `bundle`
+directory of Postgres archives (from `omale_embedded_pg::fetch_bundle`) keeps
+it off the network.
+When an update pins a newer major, it dumps, restores into a new cluster and
+keeps the old as `backup-v<N>`; a crash at any point leaves either the old
+cluster live or the upgrade completed at the next start.

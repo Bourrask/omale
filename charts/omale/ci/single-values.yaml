@@ -1,0 +1,84 @@
+# Example: one instance running every module, behind the product Ingress,
+# database from a CNPG-style Secret, secrets as env, metrics scraped with a
+# token, dashboard + alerts, a migrate op before each upgrade.
+image:
+  repository: registry.example.com/acme/app
+  tag: "1.4.2"
+
+replicaCount: 2
+
+database:
+  existingSecret:
+    name: pgsql-acme-app   # CNPG publishes <cluster>-app with key `uri`
+    key: uri
+
+credentialKey:
+  existingSecret:
+    name: acme-config
+    key: OMALE_CREDENTIAL_KEY
+
+# Module settings as TOML; secrets stay in env.
+config:
+  settings:
+    reports:
+      schedules:
+        weekly: "0 7 * * MON"
+  files:
+    10-declared.toml: |
+      [tasks]
+      page_size = 50
+
+# Every key of this Secret is an env var (OMALE_CFG_<MODULE>__<KEY>=…).
+envFrom:
+  - secretRef:
+      name: acme-config
+
+env:
+  - name: RUST_LOG
+    value: info
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+  hosts: [app.example.com]
+  tls:
+    - secretName: acme-app-tls
+      hosts: [app.example.com]
+  # An in-cluster webhook receiver: kept off the public Ingress.
+  blockedPaths: [/hooks/internal]
+
+metrics:
+  token:
+    existingSecret:
+      name: acme-config
+      key: OMALE_METRICS_TOKEN
+  serviceMonitor:
+    enabled: true
+  prometheusRule:
+    enabled: true
+
+dashboards:
+  enabled: true
+
+networkPolicy:
+  enabled: true
+  app:
+    internalCallers:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: webhook-sender
+  operator:
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: monitoring
+
+ops:
+  - name: migrate
+    module: host
+    op: migrate
+    hook: pre-upgrade
+    activeDeadlineSeconds: 600

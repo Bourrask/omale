@@ -1,0 +1,12 @@
+.DS_Store
+.git/
+*.swp
+*.bak
+*.tmp
+*.orig
+*~
+.idea/
+.vscode/
+# unit tests + ct values stay out of the package
+tests/
+ci/

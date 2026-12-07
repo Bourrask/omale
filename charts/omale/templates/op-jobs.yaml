@@ -1,0 +1,88 @@
+{{- $root := . -}}
+{{- range $op := .Values.ops }}
+{{- if not $op.name }}{{ fail "every entry of ops needs a name" }}{{ end }}
+{{- if not $op.module }}{{ fail (printf "ops[%s].module is required (a module id, or host/config)" $op.name) }}{{ end }}
+{{- if not $op.op }}{{ fail (printf "ops[%s].op is required (the op name)" $op.name) }}{{ end }}
+{{- $i := include "omale.instanceByName" (dict "root" $root "name" (default "" $op.instance)) | fromYaml }}
+{{- /* Split deployment, no instance named: the op runs the whole product
+  (no OMALE_MODULES, no slice env), placed like the first instance. */}}
+{{- if and $root.Values.instances (not $op.instance) }}
+{{- $_ := set $i "modules" (list) }}
+{{- $_ := set $i "env" (list) }}
+{{- end }}
+---
+# `<binary> op {{ $op.module }} {{ $op.op }}`: same image, env and config as
+# the server; an op takes no relay lease, so it is safe beside live pods.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-op-%s" (include "omale.fullname" $root) $op.name | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "omale.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: op
+  {{- if $op.hook }}
+  annotations:
+    helm.sh/hook: {{ $op.hook }}
+    helm.sh/hook-weight: {{ default 0 $op.hookWeight | quote }}
+    helm.sh/hook-delete-policy: {{ default "before-hook-creation" $op.hookDeletePolicy }}
+  {{- end }}
+spec:
+  backoffLimit: {{ hasKey $op "backoffLimit" | ternary $op.backoffLimit 1 }}
+  {{- with $op.activeDeadlineSeconds }}
+  activeDeadlineSeconds: {{ . }}
+  {{- end }}
+  ttlSecondsAfterFinished: {{ hasKey $op "ttlSecondsAfterFinished" | ternary $op.ttlSecondsAfterFinished 86400 }}
+  template:
+    metadata:
+      labels:
+        {{- include "omale.selectorLabels" $root | nindent 8 }}
+        app.kubernetes.io/component: op
+        omale/op: {{ $op.name }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "omale.serviceAccountName" $root }}
+      automountServiceAccountToken: {{ $root.Values.serviceAccount.automountServiceAccountToken }}
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: op
+          image: {{ include "omale.image" $root }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          {{- with $root.Values.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          args:
+            - op
+            - {{ $op.module | quote }}
+            - {{ $op.op | quote }}
+            {{- range $k, $v := $op.args }}
+            - {{ printf "%s=%v" $k $v | quote }}
+            {{- end }}
+          env:
+            {{- include "omale.env" (dict "root" $root "i" $i) | nindent 12 }}
+          {{- with (include "omale.envFrom" $root) }}
+          envFrom:
+            {{- . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml $root.Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml (default $i.resources $op.resources) | nindent 12 }}
+          volumeMounts:
+            {{- include "omale.volumeMounts" $root | nindent 12 }}
+      volumes:
+        {{- include "omale.volumes" $root | nindent 8 }}
+      {{- with $i.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $i.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

@@ -1,0 +1,28 @@
+[package]
+name = "omale-debug"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Dev-only debug console generated from module contracts: outbox, per-consumer delivery, DLQ replay, event injection. Depend on it from a dev binary only."
+
+[dependencies]
+omale.workspace = true
+axum.workspace = true
+sqlx.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+omale = { workspace = true, features = ["testing"] }
+omale-es.workspace = true
+tokio.workspace = true
+serde.workspace = true
+schemars.workspace = true
+async-trait.workspace = true
+anyhow.workspace = true
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
+
+[build-dependencies]
+omale-ui-build.workspace = true

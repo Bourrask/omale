@@ -1,0 +1,22 @@
+error[E0277]: the trait bound `Sloppy: Consumes<Thing>` is not satisfied
+  --> tests/compile_fail/contract_missing_impl.rs:25:5
+   |
+25 | /     contract! {
+26 | |         consumes: [Thing],
+27 | |     }
+   | |     ^
+   | |     |
+   | |_____unsatisfied trait bound
+   |       required by a bound introduced by this call
+   |
+help: the trait `Consumes<Thing>` is not implemented for `Sloppy`
+  --> tests/compile_fail/contract_missing_impl.rs:16:1
+   |
+16 | struct Sloppy;
+   | ^^^^^^^^^^^^^
+note: required by a bound in `omale::Contract::consumes_for`
+  --> $WORKSPACE/crates/omale/src/events/contract.rs
+   |
+   |     pub fn consumes_for<E: Event, M: Consumes<E>>(&mut self) {
+   |                                      ^^^^^^^^^^^ required by this bound in `Contract::consumes_for`
+   = note: this error originates in the macro `contract` (in Nightly builds, run with -Z macro-backtrace for more info)

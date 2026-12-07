@@ -1,0 +1,24 @@
+[package]
+name = "omale-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The framework-provided frontend shell: composes every module's UI remote from /manifest.json."
+
+[dependencies]
+omale.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+
+[dev-dependencies]
+omale = { workspace = true, features = ["testing"] }
+tokio.workspace = true
+http.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+
+[build-dependencies]
+omale-ui-build.workspace = true

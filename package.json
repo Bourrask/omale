@@ -1,0 +1,9 @@
+{
+  "name": "omale-workspace",
+  "private": true,
+  "description": "The repo's pnpm workspace (members: pnpm-workspace.yaml). Each UI crate's build.rs installs it (omale-ui-build) and builds its package; `pnpm -r test` runs every UI package's tests.",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "test": "pnpm -r --if-present test"
+  }
+}

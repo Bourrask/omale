@@ -1,0 +1,48 @@
+suite: metrics
+templates:
+  - servicemonitor.yaml
+  - prometheusrule.yaml
+  - dashboard.yaml
+set:
+  image.repository: registry.example.com/acme/app
+  metrics.token.existingSecret: { name: app-config, key: METRICS_TOKEN }
+tests:
+  - it: scrapes the operator Services with the bearer token
+    template: servicemonitor.yaml
+    set:
+      metrics.serviceMonitor.enabled: true
+    asserts:
+      - equal: { path: 'spec.selector.matchLabels["omale/listener"]', value: operator }
+      - equal: { path: 'spec.endpoints[0].port', value: operator }
+      - equal: { path: 'spec.endpoints[0].path', value: /metrics }
+      - equal:
+          path: spec.endpoints[0].authorization
+          value: { type: Bearer, credentials: { name: app-config, key: METRICS_TOKEN } }
+
+  - it: supports the older bearerTokenSecret field
+    template: servicemonitor.yaml
+    set:
+      metrics.serviceMonitor.enabled: true
+      metrics.serviceMonitor.tokenField: bearerTokenSecret
+    asserts:
+      - equal: { path: 'spec.endpoints[0].bearerTokenSecret', value: { name: app-config, key: METRICS_TOKEN } }
+      - notExists: { path: 'spec.endpoints[0].authorization' }
+
+  - it: renders default alerts with Prometheus templating left intact
+    template: prometheusrule.yaml
+    set:
+      metrics.prometheusRule.enabled: true
+    asserts:
+      - lengthEqual: { path: 'spec.groups[0].rules', count: 5 }
+      - equal: { path: 'spec.groups[0].rules[1].annotations.summary', value: "{{ $labels.module }} has dead-lettered deliveries" }
+
+  - it: ships the dashboard for a Grafana sidecar
+    template: dashboard.yaml
+    set:
+      dashboards.enabled: true
+      dashboards.namespace: grafana
+    asserts:
+      - equal: { path: 'metadata.namespace', value: grafana }
+      - equal: { path: 'metadata.labels.grafana_dashboard', value: "1" }
+      - matchRegex: { path: 'data["RELEASE-NAME-omale.json"]', pattern: "\"uid\": \"RELEASE-NAME-omale\"" }
+      - notMatchRegex: { path: 'data["RELEASE-NAME-omale.json"]', pattern: "__OMALE_" }

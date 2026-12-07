@@ -1,0 +1,22 @@
+{{- $root := . -}}
+{{- range $i := (include "omale.instances" . | fromYaml).items }}
+{{- if and $i.podDisruptionBudget.enabled (include "omale.pdbUseful" $i) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $i.base }}
+  labels:
+    {{- include "omale.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $i.slice }}
+spec:
+  {{- if $i.podDisruptionBudget.maxUnavailable }}
+  maxUnavailable: {{ $i.podDisruptionBudget.maxUnavailable }}
+  {{- else }}
+  minAvailable: {{ $i.podDisruptionBudget.minAvailable }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "omale.instanceSelectorLabels" (dict "root" $root "i" $i) | nindent 6 }}
+{{- end }}
+{{- end }}

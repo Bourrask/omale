@@ -1,0 +1,47 @@
+error[E0277]: the trait bound `Sloppy: Replicates<Thing>` is not satisfied
+  --> tests/compile_fail/replicates_missing_impl.rs:25:5
+   |
+25 | /     contract! {
+26 | |         replicates: [Thing],
+27 | |         snapshot: Thing,
+28 | |     }
+   | |     ^
+   | |     |
+   | |_____unsatisfied trait bound
+   |       required by a bound introduced by this call
+   |
+help: the trait `Replicates<Thing>` is not implemented for `Sloppy`
+  --> tests/compile_fail/replicates_missing_impl.rs:16:1
+   |
+16 | struct Sloppy;
+   | ^^^^^^^^^^^^^
+note: required by a bound in `omale::Contract::replicates_for`
+  --> $WORKSPACE/crates/omale/src/events/contract.rs
+   |
+   |     pub fn replicates_for<E: Event, M: Replicates<E>>(&mut self) {
+   |                                        ^^^^^^^^^^^^^ required by this bound in `Contract::replicates_for`
+   = note: this error originates in the macro `contract` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Sloppy: Snapshots<Thing>` is not satisfied
+  --> tests/compile_fail/replicates_missing_impl.rs:25:5
+   |
+25 | /     contract! {
+26 | |         replicates: [Thing],
+27 | |         snapshot: Thing,
+28 | |     }
+   | |     ^
+   | |     |
+   | |_____unsatisfied trait bound
+   |       required by a bound introduced by this call
+   |
+help: the trait `Snapshots<Thing>` is not implemented for `Sloppy`
+  --> tests/compile_fail/replicates_missing_impl.rs:16:1
+   |
+16 | struct Sloppy;
+   | ^^^^^^^^^^^^^
+note: required by a bound in `omale::Contract::snapshot_for`
+  --> $WORKSPACE/crates/omale/src/events/contract.rs
+   |
+   |     pub fn snapshot_for<E: Event, M: Snapshots<E>>(&mut self) {
+   |                                      ^^^^^^^^^^^^ required by this bound in `Contract::snapshot_for`
+   = note: this error originates in the macro `contract` (in Nightly builds, run with -Z macro-backtrace for more info)

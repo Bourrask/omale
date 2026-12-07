@@ -1,0 +1,24 @@
+{
+  "name": "@omale/shell-kit",
+  "private": true,
+  "type": "module",
+  "description": "Building blocks for an omale frontend shell: manifest + nav helpers, the module-remote loader, the shell context handed to remotes (subject, orgs, current org, locale, theme, navigation, authenticated fetch, event bus), the shared-version check (runtime), the Vite plugin that emits the shared React as import-map entries (build), and `./vite-remote` + the `omale-remote-build` bin for module remotes (one Vite build per surface, user/operator). `./remote` is the remote-side half (hooks + types, react only). Consumed as TypeScript source through a link: dependency — the consuming project compiles it.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./remote": "./src/remote-api.ts",
+    "./nav": "./src/nav.ts",
+    "./vite": "./vite.ts",
+    "./vite-remote": "./vite-remote.ts"
+  },
+  "bin": {
+    "omale-remote-build": "./bin/omale-remote-build.mjs"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --import ./test/resolve-ts.mjs --test 'test/*.test.ts'"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

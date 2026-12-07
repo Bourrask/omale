@@ -1,0 +1,46 @@
+{{- if .Values.metrics.serviceMonitor.enabled }}
+{{- if not .Values.operator.enabled }}{{ fail "metrics.serviceMonitor needs operator.enabled (/metrics is served on the operator listener)" }}{{ end -}}
+{{- $sm := .Values.metrics.serviceMonitor -}}
+{{- $tok := .Values.metrics.token.existingSecret -}}
+# Scrapes /metrics on every instance's operator Service.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "omale.fullname" . }}
+  {{- with $sm.namespace }}
+  namespace: {{ . }}
+  {{- end }}
+  labels:
+    {{- include "omale.labels" . | nindent 4 }}
+    {{- with $sm.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- if $sm.namespace }}
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "omale.selectorLabels" . | nindent 6 }}
+      omale/listener: operator
+  endpoints:
+    - port: operator
+      path: /metrics
+      interval: {{ $sm.interval }}
+      scrapeTimeout: {{ $sm.scrapeTimeout }}
+      {{- if $tok.name }}
+      {{- if eq $sm.tokenField "bearerTokenSecret" }}
+      bearerTokenSecret:
+        name: {{ $tok.name }}
+        key: {{ $tok.key }}
+      {{- else }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ $tok.name }}
+          key: {{ $tok.key }}
+      {{- end }}
+      {{- end }}
+{{- end }}

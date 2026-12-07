@@ -1,0 +1,20 @@
+[package]
+name = "omale-quota"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Quotas with grace periods: a pure transition machine plus a Postgres evaluator and request gate; the application decides what each state means."
+
+[dependencies]
+omale.workspace = true
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+time.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+omale = { workspace = true, features = ["testing"] }
+tokio.workspace = true

@@ -1,0 +1,52 @@
+error[E0277]: the trait bound `Forger: Produces<_>` is not satisfied
+  --> tests/compile_fail/enqueue_unproduced.rs:25:28
+   |
+25 |     let _ = omale::enqueue(tx, &Secret { x: 1 }).await;
+   |             -------------- ^^ unsatisfied trait bound
+   |             |
+   |             required by a bound introduced by this call
+   |
+help: the trait `Produces<_>` is not implemented for `Forger`
+  --> tests/compile_fail/enqueue_unproduced.rs:16:1
+   |
+16 | struct Forger;
+   | ^^^^^^^^^^^^^
+note: required by a bound in `enqueue`
+  --> $WORKSPACE/crates/omale/src/events/enqueue.rs
+   |
+   | pub async fn enqueue<E: Event, M: Produces<E>>(
+   |                                   ^^^^^^^^^^^ required by this bound in `enqueue`
+
+error[E0277]: the trait bound `Forger: Produces<Secret>` is not satisfied
+  --> tests/compile_fail/enqueue_unproduced.rs:25:13
+   |
+25 |     let _ = omale::enqueue(tx, &Secret { x: 1 }).await;
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `Produces<Secret>` is not implemented for `Forger`
+  --> tests/compile_fail/enqueue_unproduced.rs:16:1
+   |
+16 | struct Forger;
+   | ^^^^^^^^^^^^^
+note: required by a bound in `enqueue`
+  --> $WORKSPACE/crates/omale/src/events/enqueue.rs
+   |
+   | pub async fn enqueue<E: Event, M: Produces<E>>(
+   |                                   ^^^^^^^^^^^ required by this bound in `enqueue`
+
+error[E0277]: the trait bound `Forger: Produces<Secret>` is not satisfied
+  --> tests/compile_fail/enqueue_unproduced.rs:25:50
+   |
+25 |     let _ = omale::enqueue(tx, &Secret { x: 1 }).await;
+   |                                                  ^^^^^ unsatisfied trait bound
+   |
+help: the trait `Produces<Secret>` is not implemented for `Forger`
+  --> tests/compile_fail/enqueue_unproduced.rs:16:1
+   |
+16 | struct Forger;
+   | ^^^^^^^^^^^^^
+note: required by a bound in `enqueue`
+  --> $WORKSPACE/crates/omale/src/events/enqueue.rs
+   |
+   | pub async fn enqueue<E: Event, M: Produces<E>>(
+   |                                   ^^^^^^^^^^^ required by this bound in `enqueue`

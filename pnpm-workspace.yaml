@@ -1,0 +1,25 @@
+# One pnpm workspace per repo: one lockfile (pnpm-lock.yaml) for every UI
+# package. Each UI crate's build.rs (omale-ui-build) runs
+# `pnpm install --frozen-lockfile` here when due, then its package's build.
+packages:
+  - crates/omale-shell/kit
+  - crates/omale-shell/ui
+  - crates/omale-debug/ui
+
+# Source kits (`link:` dependencies) are bundled from the consumer's side, so
+# their imports must resolve by walking up from the consumer, which pnpm's
+# isolated layout does not allow.
+nodeLinker: hoisted
+
+# The kits resolve their imports from the consumer, so peers are never
+# auto-installed: each package declares what it uses.
+autoInstallPeers: false
+
+# One React on the page: every package gets omale_shell::REACT_VERSION.
+overrides:
+  react: 19.3.0
+  react-dom: 19.3.0
+
+# esbuild's postinstall checks its platform binary.
+allowBuilds:
+  esbuild: true

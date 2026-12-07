@@ -1,0 +1,139 @@
+pg_container := "omale-pg"
+pg_url := "postgres://omale:omale@127.0.0.1:5433/postgres"
+
+# Full check: format, clippy, then the whole test suite against a fresh DB.
+default: fmt-check lint test test-ui
+
+# Start a throwaway Postgres on :5433 (idempotent).
+db-up:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "$(docker ps -q -f name=^/{{pg_container}}$)" ]; then
+      if [ -n "$(docker ps -aq -f name=^/{{pg_container}}$)" ]; then docker rm -f {{pg_container}} >/dev/null; fi
+      docker run -d --name {{pg_container}} \
+        -e POSTGRES_USER=omale -e POSTGRES_PASSWORD=omale \
+        -p 5433:5432 postgres:16-alpine >/dev/null
+    fi
+    for i in $(seq 1 30); do
+      if docker exec {{pg_container}} pg_isready -U omale >/dev/null 2>&1; then exit 0; fi
+      sleep 0.5
+    done
+    echo "postgres did not become ready" >&2; exit 1
+
+db-down:
+    -docker rm -f {{pg_container}} >/dev/null 2>&1
+
+# Drop leftover test databases (each TestApp::spawn creates a fresh one).
+db-sweep:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for db in $(docker exec {{pg_container}} psql -U omale -Atc \
+        "SELECT datname FROM pg_database WHERE datname LIKE 'omale_test_%'" 2>/dev/null); do
+      docker exec {{pg_container}} psql -U omale -c \
+        "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" >/dev/null
+    done
+
+# The whole suite (unit, integration, conformance, compile-fail). Ephemeral DB.
+test: db-up
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export OMALE_TEST_DATABASE_URL="{{pg_url}}"
+    cargo test --workspace
+    just db-sweep
+
+# Just the guarantee suite: conformance tests, compile-fail, and the binaries
+# that need a process of their own.
+test-conformance: db-up
+    OMALE_TEST_DATABASE_URL="{{pg_url}}" cargo test -p omale-conformance
+    just db-sweep
+
+# NATS transport tests: boots a throwaway JetStream-enabled nats-server
+# alongside Postgres.
+nats_container := "omale-nats-js"
+test-nats: db-up
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "$(docker ps -q -f name=^/{{nats_container}}$)" ]; then
+      if [ -n "$(docker ps -aq -f name=^/{{nats_container}}$)" ]; then docker rm -f {{nats_container}} >/dev/null; fi
+      docker run -d --name {{nats_container}} -p 4223:4222 nats:2-alpine -js >/dev/null
+      sleep 1
+    fi
+    export OMALE_TEST_DATABASE_URL="{{pg_url}}"
+    export OMALE_TEST_NATS_URL="nats://127.0.0.1:4223"
+    cargo test -p omale-conformance --features nats --test nats
+    just db-sweep
+
+# Regenerate trybuild expectations after a toolchain bump.
+bless: db-up
+    TRYBUILD=overwrite cargo test -p omale-conformance --test compile_fail
+
+# Embedded Postgres tests (fresh init + major upgrade) with no network at all,
+# from a bundle fetched into target/pg-bundle first. Not as root: Postgres
+# refuses it. Set GITHUB_TOKEN to avoid the anonymous rate limit on the fetch.
+test-embedded-pg:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export OMALE_EMBEDDED_PG_TEST_BUNDLE="{{justfile_directory()}}/target/pg-bundle"
+    cargo run -q -p omale-embedded-pg --example fetch-bundle -- "$OMALE_EMBEDDED_PG_TEST_BUNDLE" 16 17
+    cargo test -p omale-embedded-pg --no-run
+    tools/airgap -- cargo test -p omale-embedded-pg --offline -- --include-ignored --test-threads=1
+
+fmt:
+    cargo fmt --all
+
+fmt-check:
+    cargo fmt --all -- --check
+
+lint:
+    cargo clippy --workspace --all-targets -- -D warnings
+
+# Run the example server on 127.0.0.1:8080, or wherever OMALE_ADDR says.
+run-example: db-up
+    OMALE_DATABASE_URL="{{pg_url}}" OMALE_ADDR="${OMALE_ADDR:-127.0.0.1:8080}" cargo run -p omale-example-basic
+
+# Production image of the reference server (static musl → scratch). The
+# build context is this repo.
+image tag="omale-example":
+    docker build -f Dockerfile -t {{tag}} .
+
+# The glibc/debian-slim variant (docker/Dockerfile).
+image-debian tag="omale-example:debian":
+    docker build -f docker/Dockerfile -t {{tag}} .
+
+# psql against whatever serves :5433 (compose db or omale-pg).
+psql *args:
+    docker run --rm -it --network host postgres:16-alpine \
+      psql "{{pg_url}}" {{args}}
+
+# UI unit tests: every package of the pnpm workspace (pnpm-workspace.yaml).
+test-ui:
+    pnpm install --frozen-lockfile && pnpm test
+
+# Helm chart recipes need helm, kubeconform, the helm-unittest plugin and kind.
+chart := "charts/omale"
+kubeconform_crds := "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+
+# helm lint + kubeconform --strict of every example (ci/*.yaml), k8s 1.30 and 1.33.
+chart-lint:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for values in {{chart}}/ci/*.yaml; do
+      helm lint --strict {{chart}} -f "$values"
+      for k8s in 1.30.0 1.33.0; do
+        helm template lint {{chart}} -f "$values" | kubeconform -strict -summary \
+          -kubernetes-version "$k8s" -schema-location default \
+          -schema-location '{{kubeconform_crds}}' -
+      done
+    done
+
+# Template assertions (charts/omale/tests).
+chart-test:
+    helm unittest {{chart}}
+
+# Real install on a throwaway kind cluster (deleted afterwards).
+chart-e2e:
+    charts/test/e2e-kind.sh
+
+# Package the chart into target/chart.
+chart-package:
+    helm package {{chart}} -d target/chart

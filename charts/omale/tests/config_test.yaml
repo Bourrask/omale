@@ -1,0 +1,112 @@
+suite: config
+templates:
+  - configmap.yaml
+  - deployment.yaml
+  - secret.yaml
+set:
+  image.repository: registry.example.com/acme/app
+tests:
+  - it: renders settings as TOML plus raw files
+    template: configmap.yaml
+    set:
+      config.settings:
+        tasks:
+          page_size: 50
+      config.files:
+        10-extra.toml: |
+          [reports]
+          enabled = true
+    asserts:
+      - matchRegex: { path: 'data["00-values.toml"]', pattern: "\\[tasks\\]\\s+page_size = 50" }
+      - matchRegex: { path: 'data["10-extra.toml"]', pattern: "enabled = true" }
+
+  - it: mounts the ConfigMap read-only and rolls pods on change
+    template: deployment.yaml
+    set:
+      config.settings: { tasks: { page_size: 50 } }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: { name: config, mountPath: /etc/omale/config.d, readOnly: true }
+      - isNotNullOrEmpty: { path: 'spec.template.metadata.annotations["checksum/config"]' }
+
+  - it: mounts an existing ConfigMap instead
+    set:
+      config.existingConfigMap: shared-config
+    asserts:
+      - template: configmap.yaml
+        hasDocuments: { count: 0 }
+      - template: deployment.yaml
+        contains:
+          path: spec.template.spec.volumes
+          content: { name: config, configMap: { name: shared-config } }
+
+  - it: refuses a non-TOML config file name
+    template: configmap.yaml
+    set:
+      config.files:
+        notes.txt: "x"
+    asserts:
+      - failedTemplate: {}
+
+  - it: exposes a chart-managed Secret through envFrom (dev/test)
+    set:
+      secret.create: true
+      secret.stringData: { OMALE_DATABASE_URL: "postgres://u:p@db/app" }
+    asserts:
+      - template: secret.yaml
+        equal: { path: 'stringData.OMALE_DATABASE_URL', value: "postgres://u:p@db/app" }
+      - template: deployment.yaml
+        contains:
+          path: spec.template.spec.containers[0].envFrom
+          content: { secretRef: { name: RELEASE-NAME-omale-env } }
+
+  - it: mode file points OMALE_CONFIG_FILE at the rendered settings and leaves the dir to the image
+    set:
+      config.mode: file
+      config.settings: { tasks: { page_size: 50 } }
+    asserts:
+      - template: deployment.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OMALE_CONFIG_FILE, value: /etc/omale/config.d/00-values.toml }
+      - template: deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OMALE_CONFIG_DIR, value: /etc/omale/config.d }
+      - template: configmap.yaml
+        matchRegex: { path: 'data["00-values.toml"]', pattern: "page_size = 50" }
+
+  - it: mode file renders 00-values.toml even without settings
+    template: configmap.yaml
+    set:
+      config.mode: file
+    asserts:
+      - exists: { path: 'data["00-values.toml"]' }
+
+  - it: mode file refuses raw files
+    template: deployment.yaml
+    set:
+      config.mode: file
+      config.files:
+        10-extra.toml: "x = 1"
+    asserts:
+      - failedTemplate:
+          errorMessage: "config.files needs config.mode dir (mode file reads 00-values.toml only)"
+
+  - it: writes whole numbers as TOML integers (an integer setting refuses 50.0)
+    template: configmap.yaml
+    set:
+      config.settings:
+        tasks:
+          page_size: 50
+          ratio: 1.5
+          sizes: [1, 2]
+          rules:
+            - value: 7
+    asserts:
+      - matchRegex: { path: 'data["00-values.toml"]', pattern: "page_size = 50\\n" }
+      - matchRegex: { path: 'data["00-values.toml"]', pattern: "ratio = 1.5\\n" }
+      - matchRegex: { path: 'data["00-values.toml"]', pattern: "sizes = \\[1, 2\\]" }
+      - matchRegex: { path: 'data["00-values.toml"]', pattern: "value = 7\\n" }
+      - notMatchRegex: { path: 'data["00-values.toml"]', pattern: "\\.0\\b" }

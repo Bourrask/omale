@@ -1,0 +1,66 @@
+[package]
+name = "omale"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "An empty vessel: the tools to build a service, and nothing that is a service."
+
+[features]
+default = ["otel"]
+# Test-host support (in-crate so it can reach host internals): `omale::testing`.
+testing = ["opentelemetry_sdk?/testing"]
+# NATS transport for the event plane (src/events/nats.rs).
+nats = ["dep:async-nats"]
+# OpenTelemetry export (src/telemetry/): compiled in by default, active
+# only when `OTEL_EXPORTER_OTLP_ENDPOINT` (or a per-signal endpoint) is set.
+otel = [
+    "dep:opentelemetry",
+    "dep:opentelemetry_sdk",
+    "dep:opentelemetry-otlp",
+    "dep:opentelemetry-appender-tracing",
+    "dep:tracing-opentelemetry",
+    "dep:reqwest",
+    "dep:rustls",
+]
+
+[dependencies]
+tokio.workspace = true
+axum.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+http.workspace = true
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+schemars.workspace = true
+uuid.workspace = true
+time.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+opentelemetry = { workspace = true, optional = true }
+opentelemetry_sdk = { workspace = true, optional = true }
+opentelemetry-otlp = { workspace = true, optional = true }
+opentelemetry-appender-tracing = { workspace = true, optional = true }
+tracing-opentelemetry = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+futures.workspace = true
+rand.workspace = true
+aide.workspace = true
+http-body-util.workspace = true
+async-nats = { workspace = true, optional = true }
+hmac.workspace = true
+sha2.workspace = true
+include_dir.workspace = true
+croner.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+prometheus-client.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Process metrics from /proc: clock ticks and page size (sysconf).
+libc.workspace = true

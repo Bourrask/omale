@@ -1,0 +1,12 @@
+{{- if and .Values.config.enabled (not .Values.config.existingConfigMap) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "omale.configMapName" . }}
+  labels:
+    {{- include "omale.labels" . | nindent 4 }}
+data:
+  {{- with include "omale.configRendered" . }}
+  {{- . | nindent 2 }}
+  {{- end }}
+{{- end }}

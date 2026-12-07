@@ -1,0 +1,51 @@
+# Example: one binary, two deployments, each running a slice of the modules
+# (OMALE_MODULES). The app Ingress routes each module's path prefix to the
+# instance that serves it. A slice that splits a produce/consume edge must
+# run the event plane over NATS (the binary's choice; the boot refuses
+# otherwise) — here the NATS URL is plain env for the binary to read.
+image:
+  repository: registry.example.com/acme/app
+  tag: "1.4.2"
+
+database:
+  existingSecret:
+    name: pgsql-acme-app
+
+env:
+  - name: ACME_NATS_URL
+    value: nats://nats.nats.svc:4222
+
+instances:
+  - name: api
+    modules: [tasks]
+    routes: ["/"]
+    replicaCount: 3
+    autoscaling:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+  - name: reports
+    modules: [reports]
+    routes: ["/reports"]
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        memory: 1Gi
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts: [app.example.com]
+
+ops:
+  - name: run-weekly
+    instance: reports       # runs with the reports slice
+    module: host
+    op: run-schedule
+    args:
+      module: reports
+      name: weekly
+    hook: post-upgrade

@@ -1,0 +1,50 @@
+# The other way to run it: the BUILT reference-server image — no cargo, no
+# mounts, no hot reload.
+#
+#   docker compose -f docker/compose.yaml up   (from the repo root)
+name: omale-image
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: omale
+      POSTGRES_PASSWORD: omale
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U omale"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    environment:
+      OMALE_DATABASE_URL: postgres://omale:omale@db:5432/postgres
+      # Release builds default to proxy auth (and refuse dev): identity
+      # comes from the fronting proxy, trusted only with its secret.
+      OMALE_AUTH: proxy
+      OMALE_AUTH_PROXY_SECRET: local-only
+    # No published port: the app is reachable only through the proxy.
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Stands in for oauth2-proxy: every request arrives as dev@local. Swap for
+  # a real oauth2-proxy (setting the same secret header) to log in for real.
+  proxy:
+    image: caddy:2-alpine
+    command: >-
+      caddy reverse-proxy --from :8080 --to app:8080
+      --header-up "X-Forwarded-Email: dev@local"
+      --header-up "X-Omale-Proxy-Secret: local-only"
+    ports:
+      - "8080:8080"
+    depends_on:
+      - app
+
+volumes:
+  db:

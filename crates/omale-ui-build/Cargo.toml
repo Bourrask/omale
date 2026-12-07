@@ -1,0 +1,8 @@
+[package]
+name = "omale-ui-build"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Build-script helper: builds a crate's Vite UI into OUT_DIR, so the crate embeds it with include_dir! and no build output lives in git."
+
+[dependencies]

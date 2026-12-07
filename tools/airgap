@@ -1,0 +1,87 @@
+#!/bin/sh
+# Run a command in a network namespace holding only loopback, to prove that a
+# build meant for air-gapped installs works without network instead of
+# assuming it. An outbound request must fail before COMMAND runs.
+#
+#   tools/airgap [--db HOST:PORT] [--user NAME] [--] COMMAND [ARG…]
+#
+#   --db HOST:PORT  bridge one TCP endpoint (the test Postgres) in through a
+#                   Unix socket: the filesystem crosses namespaces, the
+#                   network does not.
+#   --user NAME     run COMMAND as NAME when started as root, since Postgres
+#                   refuses to run as root.
+#
+# Needs util-linux (unshare, runuser), iproute2, curl, and socat for --db.
+set -eu
+
+db=
+user=
+while [ $# -gt 0 ]; do
+    case $1 in
+        --db) db=$2; shift 2 ;;
+        --user) user=$2; shift 2 ;;
+        --) shift; break ;;
+        *) break ;;
+    esac
+done
+if [ $# -eq 0 ]; then
+    echo "usage: $0 [--db HOST:PORT] [--user NAME] [--] COMMAND [ARG…]" >&2
+    exit 2
+fi
+
+dir=$(mktemp -d)
+bridge=
+cleanup() {
+    if [ -n "$bridge" ]; then kill "$bridge" 2>/dev/null || true; fi
+    rm -rf "$dir"
+}
+trap cleanup EXIT INT TERM
+if [ -n "$db" ]; then
+    socat "UNIX-LISTEN:$dir/db.sock,fork" "TCP:$db" 2>/dev/null &
+    bridge=$!
+fi
+
+# Runs inside the namespace.
+inner='
+set -eu
+ip link set lo up
+if curl -sS --max-time 5 -o /dev/null https://crates.io 2>/dev/null; then
+    echo "airgap: crates.io is reachable inside the namespace" >&2
+    exit 1
+fi
+relay=
+if [ -n "$AIRGAP_DB" ]; then
+    socat "TCP-LISTEN:${AIRGAP_DB##*:},bind=${AIRGAP_DB%:*},fork,reuseaddr" \
+        "UNIX-CONNECT:$AIRGAP_DIR/db.sock" 2>/dev/null &
+    relay=$!
+    i=0
+    until socat -u /dev/null "TCP:$AIRGAP_DB" 2>/dev/null; do
+        i=$((i + 1))
+        if [ "$i" -ge 50 ]; then echo "airgap: $AIRGAP_DB unreachable" >&2; exit 1; fi
+        sleep 0.1
+    done
+fi
+echo "airgap: no network beyond loopback${AIRGAP_DB:+ (bridged: $AIRGAP_DB)}" >&2
+status=0
+if [ -n "$AIRGAP_USER" ]; then
+    runuser -u "$AIRGAP_USER" -- "$@" || status=$?
+else
+    "$@" || status=$?
+fi
+if [ -n "$relay" ]; then kill "$relay" 2>/dev/null || true; fi
+exit "$status"
+'
+
+export AIRGAP_DB="$db" AIRGAP_DIR="$dir" AIRGAP_USER="$user"
+if [ "$(id -u)" = 0 ]; then
+    set -- unshare --net -- sh -c "$inner" airgap "$@"
+else
+    if [ -n "$user" ]; then
+        echo "airgap: --user needs root" >&2
+        exit 2
+    fi
+    set -- unshare --user --map-current-user --keep-caps --net -- sh -c "$inner" airgap "$@"
+fi
+status=0
+"$@" || status=$?
+exit "$status"

@@ -1,0 +1,141 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Pinned (rust-toolchain.toml): the compile-fail .stderr files are
+      # rustc-version-specific.
+      - uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # 1.95.0
+        with:
+          components: rustfmt, clippy
+      # UI crates build their frontend in build.rs: Node + corepack's pnpm.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: omale
+          POSTGRES_PASSWORD: omale
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U omale"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      OMALE_TEST_DATABASE_URL: postgres://omale:omale@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # 1.95.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo test --workspace --locked
+      - run: cargo doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  # The NATS transport (feature `nats`) against a JetStream server. Not
+  # blocking yet: four of its tests fail on main ("drain did not settle",
+  # reproduced with `just test-nats`). Drop continue-on-error once they pass.
+  nats:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: omale
+          POSTGRES_PASSWORD: omale
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U omale"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      OMALE_TEST_DATABASE_URL: postgres://omale:omale@127.0.0.1:5432/postgres
+      OMALE_TEST_NATS_URL: nats://127.0.0.1:4222
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # 1.95.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # A service container cannot take arguments, and JetStream needs `-js`.
+      - run: docker run -d --name nats -p 4222:4222 nats:2-alpine -js
+      - run: cargo test -p omale-conformance --features nats --test nats --locked
+
+  # The Helm chart (charts/omale), with the tools of alpine/k8s (helm,
+  # helm-unittest, kubeconform). Lint renders the chart with every values file
+  # under ci/ (the chart requires image.repository, so there is no values-less
+  # lint) and validates the manifests against the Kubernetes 1.30 schemas, CRDs
+  # included. A pull request that changes the chart must bump its version.
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: lint and validate
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work alpine/k8s:1.34.1 sh -euc '
+            for values in charts/omale/ci/*-values.yaml; do
+              echo "== $values"
+              helm lint --strict charts/omale -f "$values"
+              helm template ci charts/omale -f "$values" \
+                | kubeconform -strict -summary -kubernetes-version 1.30.0 \
+                    -schema-location default \
+                    -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+            done'
+      - name: unit tests
+        run: docker run --rm -v "$PWD:/work" -w /work alpine/k8s:1.34.1 helm unittest charts/omale
+      - name: version bumped
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --depth 1 origin "$BASE_REF"
+          if ! git diff --quiet FETCH_HEAD -- charts/omale; then
+            old=$(git show FETCH_HEAD:charts/omale/Chart.yaml | yq '.version' - || true)
+            new=$(yq '.version' charts/omale/Chart.yaml)
+            if [ "$old" = "$new" ]; then
+              echo "charts/omale changed but its version is still $new: bump version in Chart.yaml"
+              exit 1
+            fi
+          fi

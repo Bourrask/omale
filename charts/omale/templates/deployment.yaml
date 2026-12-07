@@ -1,0 +1,105 @@
+{{- $root := . -}}
+{{- range $i := (include "omale.instances" . | fromYaml).items }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $i.base }}
+  labels:
+    {{- include "omale.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $i.slice }}
+spec:
+  {{- if not $i.autoscaling.enabled }}
+  replicas: {{ $i.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "omale.instanceSelectorLabels" (dict "root" $root "i" $i) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "omale.labels" $root | nindent 8 }}
+        app.kubernetes.io/component: {{ $i.slice }}
+        {{- with $i.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        {{- include "omale.checksums" $root | nindent 8 }}
+        {{- with $i.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "omale.serviceAccountName" $root }}
+      automountServiceAccountToken: {{ $root.Values.serviceAccount.automountServiceAccountToken }}
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: {{ $root.Values.terminationGracePeriodSeconds }}
+      containers:
+        - name: omale
+          image: {{ include "omale.image" $root }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          {{- with $root.Values.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $root.Values.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: app
+              containerPort: {{ $root.Values.ports.app }}
+              protocol: TCP
+            {{- if $root.Values.operator.enabled }}
+            - name: operator
+              containerPort: {{ $root.Values.ports.operator }}
+              protocol: TCP
+            {{- end }}
+          env:
+            {{- include "omale.env" (dict "root" $root "i" $i) | nindent 12 }}
+          {{- with (include "omale.envFrom" $root) }}
+          envFrom:
+            {{- . | nindent 12 }}
+          {{- end }}
+          {{- with $root.Values.probes.startup }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $root.Values.probes.liveness }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $root.Values.probes.readiness }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml $root.Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml $i.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "omale.volumeMounts" $root | nindent 12 }}
+      volumes:
+        {{- include "omale.volumes" $root | nindent 8 }}
+      {{- with $i.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $i.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $i.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $i.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

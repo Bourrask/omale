@@ -1,0 +1,25 @@
+# Dev image: hot reload via cargo-watch. compose.yaml mounts the repo at /work
+# and keeps target/ and the cargo registry in volumes so rebuilds are incremental.
+FROM rust:1-bookworm
+# UI crates build their frontend in build.rs, so the image needs Node and the
+# exact pnpm that package.json pins (via corepack), readable by any uid.
+COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:22-bookworm-slim /usr/local/lib/node_modules/corepack /usr/local/lib/node_modules/corepack
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_HOME=/opt/corepack
+COPY package.json /opt/pnpm-pin/package.json
+RUN ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack \
+    && corepack enable pnpm \
+    && cd /opt/pnpm-pin && corepack install \
+    && chmod -R a+rwX /opt/corepack
+RUN cargo install cargo-watch --locked \
+    && rm -rf /usr/local/cargo/registry /usr/local/cargo/git \
+       /usr/local/cargo/.package-cache* /usr/local/cargo/.global-cache
+# The container runs as the host user so nothing in the mounted workspace ends
+# up root-owned; what it writes must therefore be writable by any uid (a new
+# volume takes its mount point's mode).
+RUN mkdir -p /usr/local/cargo/registry /target /home/dev \
+    && chmod 1777 /usr/local/cargo /usr/local/cargo/registry /target /home/dev
+ENV CARGO_TARGET_DIR=/target HOME=/home/dev XDG_CACHE_HOME=/home/dev/.cache
+WORKDIR /work
+CMD ["cargo", "watch", "-w", "crates", "-w", "examples", \
+     "-x", "run -p omale-example-basic"]

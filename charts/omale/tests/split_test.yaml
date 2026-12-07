@@ -1,0 +1,89 @@
+suite: split instances
+templates:
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - pdb.yaml
+  - hpa.yaml
+set:
+  image.repository: registry.example.com/acme/app
+  ingress.enabled: true
+  ingress.hosts: [app.example.com]
+  instances:
+    - name: api
+      modules: [tasks]
+      routes: ["/"]
+      replicaCount: 2
+    - name: reports
+      modules: [reports]
+      routes: ["/reports"]
+      env:
+        - { name: EXTRA, value: "1" }
+tests:
+  - it: renders one Deployment per instance with its module slice
+    template: deployment.yaml
+    asserts:
+      - hasDocuments: { count: 2 }
+      - equal: { path: 'metadata.name', value: RELEASE-NAME-omale-api }
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OMALE_MODULES, value: tasks }
+        documentIndex: 0
+      - equal: { path: 'spec.selector.matchLabels["app.kubernetes.io/component"]', value: api }
+        documentIndex: 0
+      - equal: { path: 'spec.replicas', value: 2 }
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OMALE_MODULES, value: reports }
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: EXTRA, value: "1" }
+        documentIndex: 1
+      - equal: { path: 'spec.replicas', value: 1 }
+        documentIndex: 1
+
+  - it: gives every instance an app and an operator Service
+    template: service.yaml
+    asserts:
+      - hasDocuments: { count: 4 }
+      - equal: { path: 'metadata.name', value: RELEASE-NAME-omale-api-operator }
+        documentIndex: 1
+      - equal: { path: 'spec.selector["app.kubernetes.io/component"]', value: reports }
+        documentIndex: 3
+
+  - it: routes each instance's paths on the app Ingress, never the operator port
+    template: ingress.yaml
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /
+              pathType: Prefix
+              backend: { service: { name: RELEASE-NAME-omale-api, port: { name: app } } }
+            - path: /reports
+              pathType: Prefix
+              backend: { service: { name: RELEASE-NAME-omale-reports, port: { name: app } } }
+
+  - it: adds a PDB only where a pod can stay up
+    template: pdb.yaml
+    asserts:
+      - hasDocuments: { count: 1 }
+      - equal: { path: 'metadata.name', value: RELEASE-NAME-omale-api }
+
+  - it: autoscales per instance
+    template: hpa.yaml
+    set:
+      instances:
+        - name: api
+          modules: [tasks]
+          autoscaling: { enabled: true, minReplicas: 3, maxReplicas: 9 }
+        - name: reports
+          modules: [reports]
+    asserts:
+      - hasDocuments: { count: 1 }
+      - equal: { path: 'spec.scaleTargetRef.name', value: RELEASE-NAME-omale-api }
+      - equal: { path: 'spec.maxReplicas', value: 9 }
+

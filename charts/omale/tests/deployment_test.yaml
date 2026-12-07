@@ -1,0 +1,118 @@
+suite: deployment
+templates:
+  - deployment.yaml
+set:
+  image.repository: registry.example.com/acme/app
+  image.tag: "1.2.3"
+  database.existingSecret.name: pgsql-app
+tests:
+  - it: runs one instance with both listeners and every module
+    asserts:
+      - hasDocuments: { count: 1 }
+      - equal: { path: 'metadata.name', value: RELEASE-NAME-omale }
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "registry.example.com/acme/app:1.2.3" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OMALE_ADDR, value: "0.0.0.0:8080" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OMALE_OPERATOR_ADDR, value: "0.0.0.0:8081" }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OMALE_DATABASE_URL
+            valueFrom: { secretKeyRef: { name: pgsql-app, key: uri } }
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OMALE_MODULES }
+          any: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OMALE_CONFIG_DIR, value: /etc/omale/config.d }
+
+  - it: probes the health endpoints on the app port
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].readinessProbe.httpGet.path', value: /health/ready }
+      - equal: { path: 'spec.template.spec.containers[0].livenessProbe.httpGet.path', value: /health/live }
+      - equal: { path: 'spec.template.spec.containers[0].startupProbe.httpGet.port', value: app }
+
+  - it: runs locked down (non-root, read-only root, no capabilities)
+    asserts:
+      - equal: { path: 'spec.template.spec.securityContext.runAsNonRoot', value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.capabilities.drop', value: [ALL] }
+      - equal: { path: 'spec.template.spec.automountServiceAccountToken', value: false }
+
+  - it: drops the operator listener when disabled
+    set:
+      operator.enabled: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OMALE_OPERATOR_ADDR }
+          any: true
+      - lengthEqual: { path: 'spec.template.spec.containers[0].ports', count: 1 }
+
+  - it: wires secrets as env without reading their values
+    set:
+      metrics.token.existingSecret: { name: app-config, key: METRICS_TOKEN }
+      credentialKey.existingSecret: { name: app-config, key: CREDENTIAL_KEY }
+      secretEnv:
+        OMALE_CFG_BILLING__API_KEY: { name: billing, key: api_key }
+      envFrom:
+        - secretRef: { name: app-config }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OMALE_METRICS_TOKEN
+            valueFrom: { secretKeyRef: { name: app-config, key: METRICS_TOKEN } }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OMALE_CREDENTIAL_KEY
+            valueFrom: { secretKeyRef: { name: app-config, key: CREDENTIAL_KEY } }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OMALE_CFG_BILLING__API_KEY
+            valueFrom: { secretKeyRef: { name: billing, key: api_key } }
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content: { secretRef: { name: app-config } }
+
+  - it: selects modules for the single instance
+    set:
+      modules: [tasks, reports]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: OMALE_MODULES, value: "tasks,reports" }
+
+  - it: leaves replicas to the HPA when autoscaling
+    set:
+      autoscaling.enabled: true
+    asserts:
+      - notExists: { path: 'spec.replicas' }
+
+  - it: pins by digest
+    set:
+      image.digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example.com/acme/app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+  - it: requires an image repository
+    set:
+      image.repository: ""
+    asserts:
+      - failedTemplate: { errorMessage: "image.repository is required (the product image)" }
+
+  - it: refuses duplicate instance names
+    set:
+      instances:
+        - { name: a, modules: [x] }
+        - { name: a, modules: [y] }
+    asserts:
+      - failedTemplate: { errorMessage: "instances: duplicate name \"a\"" }

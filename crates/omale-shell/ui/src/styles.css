@@ -1,0 +1,141 @@
+/* Remotes render inside this document and style against these tokens
+   rather than hard-coded colors, so they follow the theme toggle. The
+   contract is shadcn's (see docs/frontends.md, "Theme tokens"): every color is an
+   HSL triplet used as hsl(var(--primary)), so shadcn-based component kits
+   work unchanged. */
+:root {
+  color-scheme: light dark;
+  --background: 0 0% 100%;
+  --foreground: 0 0% 7%;
+  --card: 0 0% 100%;
+  --card-foreground: 0 0% 7%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 0 0% 7%;
+  --primary: 224 90% 60%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 240 5% 96%;
+  --secondary-foreground: 0 0% 7%;
+  --muted: 240 5% 96%;
+  --muted-foreground: 0 0% 47%;
+  --accent: 240 5% 96%;
+  --accent-foreground: 0 0% 7%;
+  --destructive: 3 71% 41%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 0 0% 90%;
+  --input: 0 0% 90%;
+  --ring: 224 90% 60%;
+  --radius: 8px;
+  --danger-bg: #fdecea;
+  --font: 15px/1.5 system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Ready-made colors for plain CSS that doesn't wrap tokens in hsl(). */
+  --bg: hsl(var(--background));
+  --fg: hsl(var(--foreground));
+  --line: hsl(var(--border));
+  --surface: hsl(var(--muted));
+  --accent-fg: hsl(var(--primary-foreground));
+  --danger: hsl(var(--destructive));
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --background: 223 14% 10%;
+  --foreground: 240 4% 91%;
+  --card: 220 14% 13%;
+  --card-foreground: 240 4% 91%;
+  --popover: 220 14% 13%;
+  --popover-foreground: 240 4% 91%;
+  --primary: 225 100% 72%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 220 14% 13%;
+  --secondary-foreground: 240 4% 91%;
+  --muted: 220 14% 13%;
+  --muted-foreground: 219 6% 57%;
+  --accent: 222 11% 18%;
+  --accent-foreground: 240 4% 91%;
+  --destructive: 4 100% 69%;
+  --destructive-foreground: 0 0% 7%;
+  --border: 222 11% 18%;
+  --input: 222 11% 18%;
+  --ring: 225 100% 72%;
+  --danger-bg: #3a1d1b;
+}
+html[data-theme="light"] { color-scheme: light; }
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: var(--font);
+}
+
+.shell-header {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+.shell-title { font-weight: 600; }
+.shell-nav { display: flex; flex-wrap: wrap; gap: 0.25rem; flex: 1; }
+.nav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: var(--radius);
+  color: inherit;
+  text-decoration: none;
+}
+a.nav-item:hover { background: var(--surface); }
+.nav-item.active { background: var(--surface); color: hsl(var(--primary)); }
+.nav-item.locked { color: hsl(var(--muted-foreground)); opacity: 0.6; cursor: not-allowed; }
+.shell-subnav { display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.25rem 1rem; border-bottom: 1px solid var(--line); }
+.org-select,
+.theme-toggle {
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.shell-main { max-width: 960px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+.muted { color: hsl(var(--muted-foreground)); }
+
+.version-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding: 0.9rem 1.25rem;
+  background: var(--danger);
+  color: #fff;
+  font-weight: 500;
+}
+.version-banner strong { text-transform: uppercase; letter-spacing: 0.04em; }
+
+.error-block {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.error-block pre {
+  margin: 0.5rem 0 0;
+  white-space: pre-wrap;
+  font: 0.85em var(--font-mono);
+}
+
+.locked-block {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.9rem 1rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  color: hsl(var(--muted-foreground));
+}

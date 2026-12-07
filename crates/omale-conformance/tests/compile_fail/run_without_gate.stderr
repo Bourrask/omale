@@ -1,0 +1,8 @@
+error[E0599]: no method named `run` found for struct `Host` in the current scope
+ --> tests/compile_fail/run_without_gate.rs:4:32
+  |
+4 |     let _ = omale::Host::new().run();
+  |                                ^^^ method not found in `Host`
+  |
+  = note: the method was found for
+          - `Host<Gated>`

@@ -1,0 +1,46 @@
+{{- $instances := (include "omale.instances" . | fromYaml).items -}}
+{{ include "omale.fullname" . }} — image {{ include "omale.image" . }}
+
+Instances:
+{{- range $instances }}
+  {{ .base }}  modules: {{ if .modules }}{{ join ", " .modules }}{{ else }}all registered{{ end }}
+{{- end }}
+
+App surface{{ if .Values.ingress.enabled }} (Ingress):
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ . }}/
+{{- end }}
+{{- if .Values.ingress.blockedPaths }}
+  kept off the Ingress (503): {{ join ", " .Values.ingress.blockedPaths }}
+{{- end }}
+{{- else }}: no Ingress. Locally:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ (index $instances 0).base }} 8080:{{ .Values.service.port }}
+{{- end }}
+
+{{- if .Values.operator.enabled }}
+
+Operator surface (never on the product Ingress):
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ (index $instances 0).base }}-operator 8081:{{ .Values.operatorService.port }}
+{{- if .Values.operatorIngress.enabled }}
+{{- range .Values.operatorIngress.hosts }}
+  http{{ if $.Values.operatorIngress.tls }}s{{ end }}://{{ . }}/  (behind your auth proxy)
+{{- end }}
+{{- end }}
+  metrics: GET /metrics on the operator port{{ if .Values.metrics.token.existingSecret.name }} with "Authorization: Bearer <token>"{{ end }}
+{{- if not .Values.metrics.token.existingSecret.name }}
+  WARNING: no metrics.token — /metrics answers anyone who reaches the operator port.
+{{- end }}
+{{- else }}
+
+Operator listener disabled: no operator routes, no /metrics.
+{{- end }}
+
+Run an op by hand (same image and env as the server):
+  helm template {{ .Release.Name }} <chart> -n {{ .Release.Namespace }} -f <values> \
+    --set 'ops[0].name=once,ops[0].module=<module>,ops[0].op=<name>' \
+    --show-only templates/op-jobs.yaml | kubectl apply -f -
+{{- if and (not .Values.database.existingSecret.name) (not .Values.database.url) (not .Values.secret.create) (not .Values.envFrom) }}
+
+WARNING: no database configured (database.existingSecret / database.url, or
+OMALE_DATABASE_URL through envFrom) — the pods will fail to boot.
+{{- end }}

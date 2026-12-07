@@ -1,0 +1,5 @@
+# Image builds use this repo as their context. Keep it lean.
+**/target
+**/node_modules
+.git
+**/*.log

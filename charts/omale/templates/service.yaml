@@ -1,0 +1,69 @@
+{{- $root := . -}}
+{{- range $i := (include "omale.instances" . | fromYaml).items }}
+---
+# App listener: the product surface (routed by the app Ingress).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $i.base }}
+  labels:
+    {{- include "omale.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $i.slice }}
+    omale/listener: app
+  {{- with $root.Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $root.Values.service.type }}
+  selector:
+    {{- include "omale.instanceSelectorLabels" (dict "root" $root "i" $i) | nindent 4 }}
+  ports:
+    - name: app
+      port: {{ $root.Values.service.port }}
+      targetPort: app
+      protocol: TCP
+{{- if $root.Values.operator.enabled }}
+---
+# Operator listener: operator routes/UI + /metrics. Never behind the product
+# Ingress — port-forward, or operatorIngress behind an oauth2-proxy.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $i.base }}-operator
+  labels:
+    {{- include "omale.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $i.slice }}
+    omale/listener: operator
+  {{- with $root.Values.operatorService.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $root.Values.operatorService.type }}
+  selector:
+    {{- include "omale.instanceSelectorLabels" (dict "root" $root "i" $i) | nindent 4 }}
+  ports:
+    - name: operator
+      port: {{ $root.Values.operatorService.port }}
+      targetPort: operator
+      protocol: TCP
+{{- end }}
+{{- end }}
+{{- if or (and .Values.ingress.enabled .Values.ingress.blockedPaths) (and .Values.operatorIngress.enabled .Values.operatorIngress.blockedPaths) }}
+---
+# No selector, no endpoints: the Ingresses route their blockedPaths here and
+# the controller answers 503 — those paths never reach a pod from outside.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "omale.fullname" . }}-blocked
+  labels:
+    {{- include "omale.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: blocked
+      port: 80
+      protocol: TCP
+{{- end }}

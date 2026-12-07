@@ -1,0 +1,64 @@
+suite: ingress
+templates:
+  - ingress.yaml
+  - operator-ingress.yaml
+  - service.yaml
+set:
+  image.repository: registry.example.com/acme/app
+tests:
+  - it: renders no Ingress by default
+    template: ingress.yaml
+    asserts:
+      - hasDocuments: { count: 0 }
+
+  - it: keeps blocked paths off the app Ingress through an endpoint-less Service
+    set:
+      ingress.enabled: true
+      ingress.className: nginx
+      ingress.hosts: [app.example.com]
+      ingress.blockedPaths: [/hooks/internal]
+    asserts:
+      - template: ingress.yaml
+        equal:
+          path: spec.rules[0].http.paths[0]
+          value:
+            path: /hooks/internal
+            pathType: Prefix
+            backend: { service: { name: RELEASE-NAME-omale-blocked, port: { name: blocked } } }
+      - template: ingress.yaml
+        equal: { path: 'spec.rules[0].http.paths[1].backend.service.port.name', value: app }
+      - template: service.yaml
+        documentIndex: 2
+        equal: { path: 'metadata.name', value: RELEASE-NAME-omale-blocked }
+      - template: service.yaml
+        documentIndex: 2
+        notExists: { path: 'spec.selector' }
+
+  - it: puts the operator listener on its own Ingress, /metrics blocked
+    set:
+      operatorIngress.enabled: true
+      operatorIngress.hosts: [operator.example.com]
+      operatorIngress.annotations:
+        nginx.ingress.kubernetes.io/auth-url: http://oauth2-proxy.oauth2-proxy.svc/oauth2/auth
+    asserts:
+      - template: operator-ingress.yaml
+        equal: { path: 'metadata.name', value: RELEASE-NAME-omale-operator }
+      - template: operator-ingress.yaml
+        equal: { path: 'spec.rules[0].http.paths[0].path', value: /metrics }
+      - template: operator-ingress.yaml
+        equal: { path: 'spec.rules[0].http.paths[0].backend.service.name', value: RELEASE-NAME-omale-blocked }
+      - template: operator-ingress.yaml
+        equal:
+          path: spec.rules[0].http.paths[1].backend.service
+          value: { name: RELEASE-NAME-omale-operator, port: { name: operator } }
+      - template: operator-ingress.yaml
+        isNotNullOrEmpty: { path: 'metadata.annotations["nginx.ingress.kubernetes.io/auth-url"]' }
+
+  - it: refuses an operator Ingress without the operator listener
+    template: operator-ingress.yaml
+    set:
+      operator.enabled: false
+      operatorIngress.enabled: true
+      operatorIngress.hosts: [operator.example.com]
+    asserts:
+      - failedTemplate: { errorMessage: "operatorIngress needs operator.enabled" }

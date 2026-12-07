@@ -1,0 +1,23 @@
+{
+  "name": "omale-shell-ui",
+  "private": true,
+  "type": "module",
+  "description": "The omale frontend shell: fetches /manifest.json, renders the nav, lazy-loads module ESM remotes against a shared React served through an import map. The crate's build.rs runs `pnpm run build` into cargo's OUT_DIR (omale-ui-build) and embeds the result — no build output in git. react/react-dom are pinned exactly: they must equal omale_shell::REACT_VERSION.",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@omale/shell-kit": "link:../kit",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.4",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  }
+}

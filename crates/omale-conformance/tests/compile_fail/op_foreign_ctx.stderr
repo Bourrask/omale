@@ -1,0 +1,17 @@
+error[E0308]: mismatched types
+  --> tests/compile_fail/op_foreign_ctx.rs:23:22
+   |
+23 |       let _op: Op<A> = Op::new(
+   |  ______________-----___^
+   | |              |
+   | |              expected due to this
+24 | |         "steal",
+25 | |         "acts as B",
+26 | |         |mc: ModuleCtx<B>, _ctx, _args| async move {
+...  |
+29 | |         },
+30 | |     );
+   | |_____^ expected `Op<A>`, found `Op<B>`
+   |
+   = note: expected struct `Op<A>`
+              found struct `Op<B>`

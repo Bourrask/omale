@@ -1,0 +1,38 @@
+# Values for charts/test/e2e-kind.sh (image repository/tag set there).
+image:
+  pullPolicy: Never
+
+database:
+  existingSecret:
+    name: pgsql-e2e-app
+    key: uri
+
+metrics:
+  token:
+    existingSecret:
+      name: e2e-config
+      key: OMALE_METRICS_TOKEN
+
+config:
+  settings:
+    host:
+      apply_declared: "off"
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts: [omale.e2e.test]
+  blockedPaths: [/internal]
+
+networkPolicy:
+  enabled: true
+  operator:
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: e2e-scraper
+
+ops:
+  - name: migrate
+    module: host
+    op: migrate

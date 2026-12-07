@@ -1,0 +1,337 @@
+# Generic chart for one omale product binary. Every key is documented in
+# README.md (values table) and typed in values.schema.json.
+#
+# Shape of a deployment:
+#   - one Deployment per instance (slice); without `instances` a single one
+#     running every module the binary registers;
+#   - per instance an app Service (product surface, routed by `ingress`) and
+#     an operator Service (operator routes/UI + /metrics — never on the
+#     product Ingress; optionally its own `operatorIngress` behind an
+#     oauth2-proxy);
+#   - config: TOML files in a ConfigMap mounted as OMALE_CONFIG_DIR, secrets
+#     as env from existing Secrets (OMALE_DATABASE_URL, OMALE_CFG_*, …).
+# No database in the chart: point `database` at a managed/CNPG Secret.
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  # Product image (built from the product repo). Required.
+  repository: ""
+  # Defaults to the chart appVersion; set it to the product release.
+  tag: ""
+  # Pin by digest instead of tag (sha256:…); wins over `tag` when set.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Container command/args. Empty uses the image ENTRYPOINT (omale images run
+# the product binary as ENTRYPOINT). Set `command` when the binary is not the
+# entrypoint — op Jobs reuse it and append `op <module> <name> [k=v…]`.
+command: []
+args: []
+
+# Listener ports inside the pod (OMALE_ADDR / OMALE_OPERATOR_ADDR).
+ports:
+  app: 8080
+  operator: 8081
+
+# Modules this deployment activates (OMALE_MODULES). Empty = every module the
+# binary registers. Ignored when `instances` is set (each instance lists its
+# own).
+modules: []
+
+# Split deployments: one Deployment + Services per entry, each running a
+# slice of the registered modules from the same image. Registration stays the
+# whole product, so a slice that splits a produce/consume edge must run the
+# event plane over NATS (the binary's choice) — the boot refuses otherwise.
+# Per-instance keys override the top-level defaults of the same name
+# (replicaCount, resources, autoscaling, podDisruptionBudget, nodeSelector,
+# tolerations, affinity, topologySpreadConstraints, podAnnotations,
+# podLabels); `env` is appended to the top-level env.
+instances: []
+#  - name: api
+#    modules: [tasks]
+#    routes: ["/"]          # app Ingress paths served by this instance
+#    replicaCount: 2
+#  - name: reports
+#    modules: [reports]
+#    routes: ["/reports"]
+
+# App Ingress paths of the single (implicit) instance.
+routes:
+  - /
+
+replicaCount: 1
+
+# Database the host provisions module schemas/roles in (the owner
+# connection: needs CREATEROLE, see README). Prefer an existing Secret
+# (a CNPG `<cluster>-app` Secret has the `uri` key).
+database:
+  existingSecret:
+    name: ""
+    key: uri
+  # Plain URL — dev/test only; it lands in the pod spec.
+  url: ""
+
+# OMALE_CREDENTIAL_KEY: module-role passwords derived from this key instead
+# of stored in the database (hardened posture). Rotating it changes every
+# module password on the next boot — restart all instances together.
+credentialKey:
+  existingSecret:
+    name: ""
+    key: ""
+
+# Extra env from existing Secrets, one variable per entry:
+#   OMALE_CFG_BILLING__API_KEY: { name: product-config, key: api_key }
+secretEnv: {}
+
+# Whole Secrets/ConfigMaps as env (keys become variable names), e.g. a
+# Secret whose keys are OMALE_CFG_<MODULE>__<KEY>.
+envFrom: []
+
+# Plain env, appended after the chart's own (a later entry wins).
+env: []
+#  - name: RUST_LOG
+#    value: info
+
+# A chart-managed Secret, exposed through envFrom. Dev/test convenience only:
+# values end up in Helm release state. Production Secrets come from the
+# cluster's secret pipeline (ExternalSecret, sealed secrets, …).
+secret:
+  create: false
+  stringData: {}
+
+# Config as code: TOML rendered into a ConfigMap mounted read-only at
+# `mountPath`; OMALE_CONFIG_DIR points at it. Every `*.toml` is read in file
+# name order; each module owns its `[<module-id>]` section; `[host]` is the
+# host's. Env (`OMALE_CFG_<MODULE>__<KEY>`) still overrides files.
+config:
+  enabled: true
+  mountPath: /etc/omale/config.d
+  # How the binary finds it:
+  #   dir   OMALE_CONFIG_DIR=<mountPath>: every *.toml of the ConfigMap.
+  #   file  OMALE_CONFIG_FILE=<mountPath>/00-values.toml (`settings` only,
+  #         `files` refused), leaving OMALE_CONFIG_DIR to the image: for an
+  #         image that ships its own config dir (declared resources versioned
+  #         with the release) while the environment supplies the settings.
+  mode: dir
+  # Rendered with toToml into `00-values.toml`.
+  settings: {}
+  #  tasks:
+  #    page_size: 50
+  # Raw TOML files, by file name (read after 00-values.toml by name order).
+  files: {}
+  #  10-declared.toml: |
+  #    [tasks.declared.label.urgent]
+  #    color = "red"
+  # Mount an existing ConfigMap instead (the chart renders none).
+  existingConfigMap: ""
+
+operator:
+  # Serve the operator listener (OMALE_OPERATOR_ADDR). Without it the
+  # operator surface and /metrics are served nowhere.
+  enabled: true
+
+service:
+  type: ClusterIP
+  # App Service port (targets `ports.app`).
+  port: 8080
+  annotations: {}
+
+operatorService:
+  type: ClusterIP
+  # Operator Service port (targets `ports.operator`).
+  port: 8081
+  annotations: {}
+
+# The product Ingress: app Services only. The operator listener is never
+# routed here.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  #  - app.example.com
+  tls: []
+  #  - secretName: app-example-com-tls
+  #    hosts: [app.example.com]
+  # Paths kept off the public Ingress: routed to a Service with no
+  # endpoints (the controller answers 503). Use for internal endpoints that
+  # only in-cluster callers may reach (e.g. a webhook a sibling service
+  # posts to, guarded by its own secret). Pair with
+  # networkPolicy.app.internalCallers.
+  blockedPaths: []
+  #  - /hooks/internal
+
+# Optional Ingress for the operator listener, meant to sit behind an
+# oauth2-proxy (auth-url/auth-signin annotations, see README). Off by
+# default: `kubectl port-forward svc/<name>-operator 8081` is the private way.
+operatorIngress:
+  enabled: false
+  # Which instance's operator Service it targets (empty = the first).
+  instance: ""
+  className: ""
+  annotations: {}
+  hosts: []
+  tls: []
+  # Kept off this Ingress too (503): /metrics is for the in-cluster scraper.
+  blockedPaths:
+    - /metrics
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  runAsGroup: 65534
+  fsGroup: 65534
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 512Mi
+
+# Boot provisions schemas and runs migrations before the listeners bind:
+# the startup probe gives it `failureThreshold × periodSeconds`.
+probes:
+  startup:
+    httpGet:
+      path: /health/live
+      port: app
+    periodSeconds: 5
+    failureThreshold: 60
+  liveness:
+    httpGet:
+      path: /health/live
+      port: app
+    periodSeconds: 10
+    failureThreshold: 3
+  readiness:
+    httpGet:
+      path: /health/ready
+      port: app
+    periodSeconds: 5
+    failureThreshold: 3
+
+terminationGracePeriodSeconds: 30
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 75
+  targetMemoryUtilizationPercentage: 0
+
+# Rendered only when the instance can keep a pod up during a drain
+# (replicaCount > 1, or autoscaling with minReplicas > 1).
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+  maxUnavailable: ""
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+
+extraVolumes: []
+extraVolumeMounts: []
+#  - name: signing-key
+#    mountPath: /var/run/secrets/signing
+#    readOnly: true
+
+metrics:
+  # OMALE_METRICS_TOKEN: bearer token /metrics requires (operator listener).
+  token:
+    existingSecret:
+      name: ""
+      key: ""
+  serviceMonitor:
+    enabled: false
+    namespace: ""
+    labels: {}
+    interval: 30s
+    scrapeTimeout: 10s
+    # How the scraper sends the token: `authorization` (current
+    # Prometheus-operator field) or `bearerTokenSecret` (older operators).
+    tokenField: authorization
+  prometheusRule:
+    enabled: false
+    namespace: ""
+    labels: {}
+    # Default alerts on framework metrics (DLQ, relay lag, schedules,
+    # database); `extraRules` are appended.
+    defaultRules: true
+    outboxLagSeconds: 300
+    extraRules: []
+
+# The framework's Grafana dashboard (dashboards/omale.json) as a ConfigMap a
+# Grafana sidecar picks up by label.
+dashboards:
+  enabled: false
+  namespace: ""
+  labels:
+    grafana_dashboard: "1"
+  annotations: {}
+  # Grafana uid/title; default to the release's full name (one dashboard per
+  # release, filtered by the namespace/service variables).
+  uid: ""
+  title: ""
+
+networkPolicy:
+  enabled: false
+  app:
+    # Who reaches the app port. Default: the ingress controller namespace.
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+    # In-cluster callers of internal endpoints on the app port (see
+    # ingress.blockedPaths). NetworkPolicy is L4: it admits the peer to the
+    # whole port; the endpoint's own secret guards the path.
+    internalCallers: []
+  operator:
+    # Who reaches the operator port: the metrics scraper and, if used, the
+    # oauth2-proxy / ingress in front of operatorIngress.
+    from: []
+  egress:
+    # Off: pods may connect anywhere. On: DNS + `to` only.
+    enabled: false
+    to: []
+
+# One-off op invocations: `<binary> op <module> <name> [k=v…]`, one
+# Job each, same image/env/config as the server. Jobs are immutable: with
+# `hook: ""` a changed Job needs deleting first; as a Helm hook (mapped to
+# Argo CD PreSync/PostSync) it is recreated each sync.
+ops: []
+#  - name: migrate
+#    module: host
+#    op: migrate
+#    args: {}
+#    hook: pre-upgrade
+#    instance: ""          # run with this instance's module slice (default:
+#                          # the whole product, placed like the first instance)
+#    backoffLimit: 1
+#    activeDeadlineSeconds: 600
+#    ttlSecondsAfterFinished: 86400
+
+global: {}

@@ -1,0 +1,58 @@
+# Example: app and operator surfaces behind an oauth2-proxy through
+# ingress-nginx's auth-url. The binary runs its proxy authenticator
+# (OMALE_AUTH=proxy, the release default) reading the headers nginx sets
+# from the proxy's answer; the operator group comes from the IdP. The
+# operator listener gets its own host and Ingress — the product Ingress never
+# routes it — and /metrics stays off it (blockedPaths default).
+image:
+  repository: registry.example.com/acme/app
+  tag: "1.4.2"
+
+database:
+  existingSecret:
+    name: pgsql-acme-app
+
+env:
+  - name: OMALE_AUTH
+    value: proxy
+  # ingress-nginx forwards the auth-response-headers under these names.
+  - name: OMALE_AUTH_USER_HEADER
+    value: X-Auth-Request-Email
+  - name: OMALE_AUTH_GROUPS_HEADER
+    value: X-Auth-Request-Groups
+  - name: OMALE_AUTH_OPERATOR_GROUP
+    value: acme-operators
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts: [app.example.com]
+  annotations:
+    nginx.ingress.kubernetes.io/auth-url: http://oauth2-proxy.oauth2-proxy.svc.cluster.local/oauth2/auth
+    nginx.ingress.kubernetes.io/auth-signin: https://oauth.example.com/oauth2/start?rd=$scheme://$host$escaped_request_uri
+    nginx.ingress.kubernetes.io/auth-response-headers: X-Auth-Request-User,X-Auth-Request-Email,X-Auth-Request-Groups
+
+operatorIngress:
+  enabled: true
+  className: nginx
+  hosts: [operator.example.com]
+  annotations:
+    nginx.ingress.kubernetes.io/auth-url: http://oauth2-proxy.oauth2-proxy.svc.cluster.local/oauth2/auth?allowed_groups=acme-operators
+    nginx.ingress.kubernetes.io/auth-signin: https://oauth.example.com/oauth2/start?rd=$scheme://$host$escaped_request_uri
+    nginx.ingress.kubernetes.io/auth-response-headers: X-Auth-Request-User,X-Auth-Request-Email,X-Auth-Request-Groups
+  tls:
+    - secretName: acme-operator-tls
+      hosts: [operator.example.com]
+
+# Forwarded identity headers are trusted, so only the ingress controller may
+# reach either port (and the scraper the operator port).
+networkPolicy:
+  enabled: true
+  operator:
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: monitoring

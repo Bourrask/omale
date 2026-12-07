@@ -1,0 +1,23 @@
+{{- if .Values.dashboards.enabled }}
+{{- $uid := default (include "omale.fullname" .) .Values.dashboards.uid | trunc 40 | trimSuffix "-" -}}
+{{- $title := default (printf "omale / %s" (include "omale.fullname" .)) .Values.dashboards.title -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "omale.fullname" . }}-dashboard
+  {{- with .Values.dashboards.namespace }}
+  namespace: {{ . }}
+  {{- end }}
+  labels:
+    {{- include "omale.labels" . | nindent 4 }}
+    {{- with .Values.dashboards.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.dashboards.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  {{ include "omale.fullname" . }}.json: |-
+    {{- .Files.Get "dashboards/omale.json" | replace "__OMALE_UID__" $uid | replace "__OMALE_TITLE__" $title | nindent 4 }}
+{{- end }}

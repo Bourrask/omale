@@ -1,0 +1,15 @@
+[package]
+name = "omale-es"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Event-sourced modules as first-class citizens: aggregate store, expected-version append, conflict retry."
+
+[dependencies]
+omale.workspace = true
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

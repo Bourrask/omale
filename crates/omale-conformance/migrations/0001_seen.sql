@@ -1,0 +1,4 @@
+CREATE TABLE seen (
+    id BIGSERIAL PRIMARY KEY,
+    n  BIGINT NOT NULL
+);

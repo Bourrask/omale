@@ -1,0 +1,35 @@
+suite: networkpolicy
+templates:
+  - networkpolicy.yaml
+set:
+  image.repository: registry.example.com/acme/app
+  networkPolicy.enabled: true
+tests:
+  - it: admits the ingress controller to the app port only by default
+    asserts:
+      - lengthEqual: { path: 'spec.ingress', count: 1 }
+      - equal: { path: 'spec.ingress[0].ports', value: [{ port: app, protocol: TCP }] }
+      - equal:
+          path: spec.ingress[0].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]
+          value: ingress-nginx
+      - equal: { path: 'spec.policyTypes', value: [Ingress] }
+
+  - it: adds internal callers to the app port and the scraper to the operator port
+    set:
+      networkPolicy.app.internalCallers:
+        - podSelector: { matchLabels: { app: webhook-sender } }
+      networkPolicy.operator.from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+    asserts:
+      - lengthEqual: { path: 'spec.ingress[0].from', count: 2 }
+      - equal: { path: 'spec.ingress[1].ports', value: [{ port: operator, protocol: TCP }] }
+
+  - it: restricts egress to DNS plus the listed peers when asked
+    set:
+      networkPolicy.egress.enabled: true
+      networkPolicy.egress.to:
+        - to: [{ ipBlock: { cidr: 10.0.0.0/8 } }]
+          ports: [{ port: 5432, protocol: TCP }]
+    asserts:
+      - equal: { path: 'spec.policyTypes', value: [Ingress, Egress] }
+      - lengthEqual: { path: 'spec.egress', count: 2 }

@@ -1,0 +1,8 @@
+{
+  "src/main.ts": {
+    "file": "assets/entry-abc12345.js",
+    "src": "src/main.ts",
+    "isEntry": true,
+    "css": ["assets/style-def67890.css"]
+  }
+}

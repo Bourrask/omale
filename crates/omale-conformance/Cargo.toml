@@ -1,0 +1,36 @@
+[package]
+name = "omale-conformance"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Guarantee tests: the framework's enforced rules defended against regression."
+
+[features]
+# NATS transport tests (tests/nats.rs) need a running nats-server.
+nats = ["omale/nats"]
+
+[dependencies]
+omale.workspace = true
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+
+[dev-dependencies]
+omale = { workspace = true, features = ["testing"] }
+omale-es.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+time.workspace = true
+trybuild = "1"
+futures.workspace = true
+# Raw wire access, to forge messages the framework itself would never publish.
+async-nats.workspace = true
+http.workspace = true
+# Decoding the compressed answers (tests/conformance/host/compression.rs).
+flate2 = "1"
+brotli = "9"
+tracing.workspace = true

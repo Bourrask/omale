@@ -1,0 +1,5 @@
+# The compile-fail expectations (crates/omale-conformance/tests/compile_fail/
+# *.stderr) are rustc-version-specific: bump this together with `just bless`.
+[toolchain]
+channel = "1.95.0"
+components = ["rustfmt", "clippy"]
