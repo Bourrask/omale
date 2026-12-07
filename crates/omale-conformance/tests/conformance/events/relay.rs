@@ -113,7 +113,11 @@ async fn a_failed_dead_letter_keeps_the_event_in_the_outbox() -> anyhow::Result<
         .await?;
     app.relay_once("pinger").await?;
     assert_eq!(app.outbox_len("pinger").await?, 0, "outbox drained");
-    assert_eq!(app.dead_letters().await?.len(), 1, "dead-lettered once healed");
+    assert_eq!(
+        app.dead_letters().await?.len(),
+        1,
+        "dead-lettered once healed"
+    );
     Ok(())
 }
 

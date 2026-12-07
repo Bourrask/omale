@@ -87,3 +87,91 @@ async fn trailing_comma_is_optional() -> anyhow::Result<()> {
     assert_eq!(of("bare-snapshot").produces, ["tolled"]);
     Ok(())
 }
+
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+struct Missing {
+    n: i32,
+}
+impl omale::Event for Missing {
+    const NAME: &'static str = "missing";
+}
+
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+struct Owned {
+    n: i32,
+}
+impl omale::Event for Owned {
+    const NAME: &'static str = "owned";
+}
+
+/// Required and optional edges in one list, next to a bare `snapshot:`.
+struct Mixed;
+impl Produces<Owned> for Mixed {}
+#[async_trait::async_trait]
+impl omale::Snapshots<Owned> for Mixed {
+    async fn snapshot(&self, _tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Vec<Owned>> {
+        Ok(Vec::new())
+    }
+}
+#[async_trait::async_trait]
+impl Consumes<Rang> for Mixed {
+    async fn handle(&self, _ev: Rang, _tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Ack> {
+        Ok(Ack::Done)
+    }
+}
+#[async_trait::async_trait]
+impl Consumes<Missing> for Mixed {
+    async fn handle(&self, _ev: Missing, _tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Ack> {
+        Ok(Ack::Done)
+    }
+}
+#[async_trait::async_trait]
+impl omale::Replicates<Tolled> for Mixed {
+    async fn fold(&self, _ev: Tolled, _tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+#[async_trait::async_trait]
+impl Module for Mixed {
+    type Config = ();
+    fn name(&self) -> &'static str {
+        "mixed"
+    }
+    contract! {
+        produces: [Owned],
+        consumes: [Rang, optional Missing,],
+        replicates: [optional Tolled],
+        snapshot: Owned,
+    }
+}
+
+#[tokio::test]
+async fn optional_marks_only_its_own_edge() -> anyhow::Result<()> {
+    let app = omale::testing::spawn(
+        Host::new()
+            .module(Trailing)
+            .module(Mixed)
+            .authenticator(DevAuthenticator::default())
+            .entitlement(Open),
+    )
+    .await?;
+    let contracts = app.debug_source().contracts;
+    let mixed = contracts.iter().find(|c| c.module == "mixed").unwrap();
+    assert_eq!(mixed.consumes, ["rang", "missing"]);
+    assert_eq!(mixed.replicates, ["tolled"]);
+    assert_eq!(mixed.unwired, ["missing", "tolled"]);
+
+    let err = match omale::testing::spawn(
+        Host::new()
+            .module(Mixed)
+            .authenticator(DevAuthenticator::default())
+            .entitlement(Open),
+    )
+    .await
+    {
+        Ok(_) => panic!("the unmarked edge stays required"),
+        Err(e) => e,
+    };
+    assert!(err.to_string().contains("consumes 'rang'"), "{err}");
+    Ok(())
+}

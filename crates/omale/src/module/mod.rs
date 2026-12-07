@@ -79,7 +79,8 @@ pub trait Module: Send + Sync + 'static {
         &[]
     }
 
-    /// Applied by the host to every route of the module.
+    /// Applied by the host to every route of the module. Its producer
+    /// requirements also hold back the module's schedules while unwired.
     fn requires(&self) -> Requirements {
         Requirements::none()
     }

@@ -118,42 +118,83 @@ impl Entitlement for Licence {
 }
 ```
 
-and pass it as `.entitlement(Licence { expired: false })`. A verdict is
-`Allow(level)`, `Cap(level)` (a ceiling), `Deny(reason)` (a veto) or
-`Abstain`. Any `Deny` denies; otherwise the most permissive `Allow`, bounded
-by the most restrictive `Cap`; with no `Allow`, `when_unclaimed` applies,
-still capped. `Providers::new().push(a).push(b)` combines several the same
-way.
+Pass it as `.entitlement(Licence { expired: false })`. Combine several with
+`Providers::new().push(a).push(b)`.
 
-## Nav, widgets, schedules and wiring
+## How a request is decided
 
-`nav_requires`, `Nav::requires` and `Widget::requires` take the same
-`Requirements`; `/manifest.json` then shows refused entries as `locked`. This
-is display only: always pair it with the `requires` layer on the routes
-behind it.
+1. The route names the feature it needs.
+2. The host asks the built-in grants provider, then your provider. Each answers
+   allow, cap (a ceiling), deny or no opinion.
+3. Any deny refuses. Otherwise the best allow wins, lowered by any cap. With no
+   allow at all, `when_unclaimed` applies, still capped.
 
-`Requirements::requires_producer::<E>()` stands a feature down when the
-product composes no producer of `E` ([optional wiring](events.md#optional-wiring)).
-It is checked before entitlement and for everyone, operators and essential
-modules included, and chains with a feature:
-`Requirements::feature("reports.premium").requires_producer::<TaskCreated>()`.
-Unwired, routes answer `404 {"error":"unwired",...}` and nav entries and
-widgets drop out of the manifest. Schedules have no caller, so they take only
-the wiring requirement.
+For example, a grant (allow full) and an expired licence (cap read-only) give
+read-only access. The exact rule is in
+[Gating in depth](gating-in-depth.md#combining-verdicts).
 
-## Glossary
+## What can go wrong
 
-| Name | What it is |
-| --- | --- |
-| `Ungated` | The `Host` builder's state before `.entitlement(...)`: no `run()` yet. A type, not a posture. |
-| `Open` | A posture: the provider that abstains on every check, passed as `.entitlement(Open)`. |
-| `Verdict` | A provider's answer to one check: `Allow(Level)`, `Cap(Level)`, `Deny(reason)` or `Abstain`. Met when implementing `Entitlement`. |
-| `Level` | What a provider can allow or cap: `ReadOnly` or `Full`. No "none": that is `Abstain` or `Deny`. |
-| `Access` | The resolved access for a request: `None`, `ReadOnly` or `Full`. Met in `when_unclaimed`. |
-| `Availability` | What a route does once access resolves to `None`: `Refuse`, `ReadOnly` or `Degraded`. Met in `when_denied`. |
-| `Grant` | The event an authority emits to grant features (and limits) to a subject. |
-| `GrantSubject` | Who a grant is for: `Deployment`, `Subject(..)` or `Org(..)`. |
-| `GrantScope` | A `GrantSubject` as a `(kind, id)` storage key, from `GrantSubject::scope()`; used when keeping a grants replica. |
-| `essential` | `Host::essential([...])`: modules whose feature requirements are never checked. Wiring requirements still apply. |
-| `authorities` | `Host::authorities([...])`: the only modules whose `Grant`s are believed. |
-| `grantless_roles` | `Host::grantless_roles([...])`: member roles that don't receive their org's grants. |
+| Symptom                                      | Cause and fix                                                                                              |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `run()` does not exist on `Host`             | No `.entitlement(...)` yet. Pass `Open` or a provider.                                                     |
+| 403 `{"error":"entitlement","reason":"..."}` | No grant or provider allows the feature for this caller.                                                   |
+| A feature is open to everyone                | `when_unclaimed` defaults to `Access::Full`. Set `Access::None`.                                           |
+| A `Grant` changes nothing                    | Its producer is not in `.authorities([...])`.                                                              |
+| Boot fails naming an authority               | A name in `.authorities`, `.essential` or `.directory` is not composed.                                    |
+| A locked nav entry's page still loads data   | `nav_requires` is display only. Add the `requires` layer to the routes.                                    |
+| 404 `{"error":"unwired"}`                    | A `requires_producer` edge has no producer in this product ([optional wiring](events.md#optional-wiring)). |
+
+## Details
+
+**Unclaimed and denied.** `when_unclaimed` sets the access when no provider has
+an opinion. Its default is `Access::Full`: under `Open` with no grants every
+declared feature is open. `when_denied` sets what a route does once access resolves to none:
+
+- `when_denied(Availability::ReadOnly)` still lets `GET`/`HEAD`/`OPTIONS`
+  through.
+- `when_denied(Availability::Degraded)` lets everything through. The module
+  reads its limits and degrades itself.
+
+**Whose grants count.** On an `org_scoped` route:
+
+- the org's grants count if the caller is a live member there;
+- the caller's own grants count too;
+- members with a role in `Host::grantless_roles(["auditor"])` don't receive the
+  org's grants.
+
+On any other route:
+
+- the caller's own grants count;
+- so does a membership in any org entitled to the feature.
+
+Operators pass every feature check. Modules in `Host::essential([...])` are
+never gated.
+
+**Grant rules.** A grant is the current truth for its source and subject.
+Emitting again replaces it. A grant with no features revokes. `valid_until` ends
+it. `limits` are quotas the gate does not interpret. A module that enforces them
+keeps a copy with `omale::replicas::grants` (`provision`, `fold`,
+`granted_limit`), as in
+[`crates/omale-conformance/src/grants.rs`](../crates/omale-conformance/src/grants.rs).
+
+**More.** [Gating in depth](gating-in-depth.md) covers how verdicts combine, and
+gating nav entries, widgets, schedules and wiring.
+
+### Glossary
+
+Provider, authority and operator are in [Concepts](concepts.md).
+
+| Name              | What it is                                                                                                        |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `Ungated`         | The `Host` builder's state before `.entitlement(...)`. It has no `run()`.                                         |
+| `Open`            | The provider that has no opinion on any check, passed as `.entitlement(Open)`.                                    |
+| `Verdict`         | A provider's answer to one check: `Allow(Level)`, `Cap(Level)` (a ceiling), `Deny(reason)` (a veto) or `Abstain`. |
+| `Level`           | What a provider can allow or cap: `ReadOnly` or `Full`. "Nothing" is `Abstain` or `Deny`.                         |
+| `Access`          | The resolved access for a request: `None`, `ReadOnly` or `Full`. Set in `when_unclaimed`.                         |
+| `Availability`    | What a route does once access resolves to `None`: `Refuse`, `ReadOnly` or `Degraded`. Set in `when_denied`.       |
+| `Grant`           | The event an authority emits to grant features (and limits) to a subject.                                         |
+| `GrantSubject`    | Who a grant is for: `Deployment`, `Subject(..)` or `Org(..)`.                                                     |
+| `GrantScope`      | A `GrantSubject` as a `(kind, id)` storage key, from `GrantSubject::scope()`. Used when keeping a grants replica. |
+| `essential`       | `Host::essential([...])`: modules whose feature requirements are never checked. Wiring requirements still apply.  |
+| `grantless_roles` | `Host::grantless_roles([...])`: member roles that don't receive their org's grants.                               |

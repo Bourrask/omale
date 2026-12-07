@@ -20,7 +20,7 @@ note: required by a bound in `omale::Contract::replicates_for`
    |
    |     pub fn replicates_for<E: Event, M: Replicates<E>>(&mut self) {
    |                                        ^^^^^^^^^^^^^ required by this bound in `Contract::replicates_for`
-   = note: this error originates in the macro `contract` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__contract_edges` which comes from the expansion of the macro `contract` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `Sloppy: Snapshots<Thing>` is not satisfied
   --> tests/compile_fail/replicates_missing_impl.rs:25:5

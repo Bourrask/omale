@@ -95,6 +95,7 @@ async fn with_producers_everything_is_wired() -> anyhow::Result<()> {
 
     app.run_schedule("reports", "sync-revenue").await?;
     app.run_schedule("reports", "digest").await?;
+    app.run_schedule("addon", "refresh").await?;
 
     let contracts = app.debug_source().contracts;
     let reports = contracts.iter().find(|c| c.module == "reports").unwrap();
@@ -158,6 +159,11 @@ async fn without_a_producer_the_dependent_features_stand_down() -> anyhow::Resul
         .expect_err("an unwired schedule is not registered");
     assert!(err.to_string().contains("sync-revenue"), "{err}");
     app.run_schedule("reports", "digest").await?;
+    let err = app
+        .run_schedule("addon", "refresh")
+        .await
+        .expect_err("a module standing down takes its schedules with it");
+    assert!(err.to_string().contains("refresh"), "{err}");
     let err = app
         .run_op(
             "host",

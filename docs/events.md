@@ -171,15 +171,16 @@ snapshot, then live events. The two can overlap: `fold` must be idempotent.
 
 ## Optional wiring
 
-A consumer that can live without the event adds
-`const NECESSITY: Necessity = Necessity::Optional;` to its `Consumes` (or
-`Replicates`) impl. The product may then omit the producer, and the dependent
+A consumer that can live without the event marks the edge in its contract:
+`contract! { consumes: [optional TaskCreated], }` (the same in
+`replicates:`). The product may then omit the producer, and the dependent
 feature stands down declaratively: routes behind
 `.route_layer(omale::requires_producer::<TaskCreated>())` answer
 `404 {"error":"unwired","missing":[...]}`; the same requirement on
 `Requirements` drops nav entries and widgets from `/manifest.json`, and on a
-`Schedule` leaves it unregistered. `mc.wired::<TaskCreated>()` answers for
-anything else, fixed for the life of the process.
+`Schedule` leaves it unregistered. In `Module::requires` it covers the whole
+module, schedules included. `mc.wired::<TaskCreated>()` answers for anything
+else, fixed for the life of the process.
 
 Events produced outside the product are declared so required consumers still
 validate: `Host::external("crm", &["contact.updated"])`.

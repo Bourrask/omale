@@ -41,6 +41,11 @@ macro_rules! include_dir {
 /// generates the consumer from `Replicates::fold` and bootstraps the replica
 /// from the producer's `snapshot:` when the module joins late.
 ///
+/// In `consumes:` and `replicates:`, `optional Type` marks an edge the
+/// module can live without (`consumes: [BookAdded, optional LoanOpened]`).
+/// An impl setting `NECESSITY = Necessity::Optional` does the same; either is
+/// enough.
+///
 /// `snapshot:` takes one event type (`snapshot: Grant,`) or a list
 /// (`snapshot: [MembershipChanged, TeamRenamed],`), one
 /// `Snapshots<E>` impl per listed type, each bootstrapping the replicas of
@@ -51,34 +56,59 @@ macro_rules! contract {
     // fragment parse is fatal: the literal `[` must pick the arm.
     (
         $(produces: [$($p:ty),* $(,)?] $(,)?)?
-        $(consumes: [$($c:ty),* $(,)?] $(,)?)?
-        $(replicates: [$($r:ty),* $(,)?] $(,)?)?
+        $(consumes: [$($c:tt)*] $(,)?)?
+        $(replicates: [$($r:tt)*] $(,)?)?
         $(snapshot: [$($s:ty),* $(,)?] $(,)?)?
     ) => {
         fn contract(&self) -> $crate::Contract {
             #[allow(unused_mut)]
             let mut c = $crate::Contract::new();
             $($( c.produces_for::<$p, Self>(); )*)?
-            $($( c.consumes_for::<$c, Self>(); )*)?
-            $($( c.replicates_for::<$r, Self>(); )*)?
+            $( $crate::__contract_edges!(c, consumes; $($c)*); )?
+            $( $crate::__contract_edges!(c, replicates; $($r)*); )?
             $($( c.snapshot_for::<$s, Self>(); )*)?
             c
         }
     };
     (
         $(produces: [$($p:ty),* $(,)?] $(,)?)?
-        $(consumes: [$($c:ty),* $(,)?] $(,)?)?
-        $(replicates: [$($r:ty),* $(,)?] $(,)?)?
+        $(consumes: [$($c:tt)*] $(,)?)?
+        $(replicates: [$($r:tt)*] $(,)?)?
         $(snapshot: $s:ty $(,)?)?
     ) => {
         fn contract(&self) -> $crate::Contract {
             #[allow(unused_mut)]
             let mut c = $crate::Contract::new();
             $($( c.produces_for::<$p, Self>(); )*)?
-            $($( c.consumes_for::<$c, Self>(); )*)?
-            $($( c.replicates_for::<$r, Self>(); )*)?
+            $( $crate::__contract_edges!(c, consumes; $($c)*); )?
+            $( $crate::__contract_edges!(c, replicates; $($r)*); )?
             $( c.snapshot_for::<$s, Self>(); )?
             c
         }
+    };
+}
+
+/// One `consumes:` or `replicates:` list of `contract!`, each entry `Type` or
+/// `optional Type`. `$c` is passed in for the generated calls to name the
+/// caller's binding despite hygiene.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __contract_edges {
+    ($c:ident, $group:ident; ) => {};
+    ($c:ident, consumes; optional $t:ty $(, $($rest:tt)*)?) => {
+        $c.consumes_optional_for::<$t, Self>();
+        $( $crate::__contract_edges!($c, consumes; $($rest)*); )?
+    };
+    ($c:ident, replicates; optional $t:ty $(, $($rest:tt)*)?) => {
+        $c.replicates_optional_for::<$t, Self>();
+        $( $crate::__contract_edges!($c, replicates; $($rest)*); )?
+    };
+    ($c:ident, consumes; $t:ty $(, $($rest:tt)*)?) => {
+        $c.consumes_for::<$t, Self>();
+        $( $crate::__contract_edges!($c, consumes; $($rest)*); )?
+    };
+    ($c:ident, replicates; $t:ty $(, $($rest:tt)*)?) => {
+        $c.replicates_for::<$t, Self>();
+        $( $crate::__contract_edges!($c, replicates; $($rest)*); )?
     };
 }

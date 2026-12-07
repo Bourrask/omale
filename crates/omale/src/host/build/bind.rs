@@ -254,8 +254,8 @@ impl Binder<'_> {
 
     /// `resolve` takes the reserved `schedules` key (timing overrides) out of
     /// the section before the module deserializes it. A schedule tied to an
-    /// unwired subject is not registered: it never fires, and `run-schedule`
-    /// names why.
+    /// unwired subject, its own or its module's, is not registered: it never
+    /// fires, and `run-schedule` names why.
     fn register_schedules(
         &self,
         m: &mut PendingModule,
@@ -265,7 +265,14 @@ impl Binder<'_> {
     ) -> anyhow::Result<()> {
         let schedules = std::mem::take(&mut m.schedules);
         for s in crate::schedule::resolve(m.name, section, schedules, rt)? {
-            let missing = self.wiring.missing(&s.producers);
+            let required: Vec<&'static str> = m
+                .requirements
+                .producers
+                .iter()
+                .chain(&s.producers)
+                .copied()
+                .collect();
+            let missing = self.wiring.missing(&required);
             if missing.is_empty() {
                 bound.schedules.push(s);
             } else {

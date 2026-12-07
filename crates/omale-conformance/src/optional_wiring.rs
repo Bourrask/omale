@@ -1,11 +1,11 @@
 //! Optional wiring fixtures: `Reports` uses `Paid` and `Joined` when the
 //! product composes their producers (`Payments`, `People`), and its
 //! revenue routes, nav entry, widget and schedule stand down otherwise.
-//! `Addon` ties its whole module to `Paid`.
+//! `Addon` ties its whole module, schedules included, to `Paid`.
 
 use omale::{
     contract, get, Ack, ApiRouter, AppCtx, Consumes, Event, Frontend, Module, ModuleCtx, ModuleTx,
-    NavEntry, Necessity, Produces, Replicates, Requirements, Schedule, UiSurface, Widget,
+    NavEntry, Produces, Replicates, Requirements, Schedule, UiSurface, Widget,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -64,7 +64,6 @@ pub struct Reports;
 
 #[async_trait::async_trait]
 impl Consumes<Paid> for Reports {
-    const NECESSITY: Necessity = Necessity::Optional;
     async fn handle(&self, _ev: Paid, _tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<Ack> {
         Ok(Ack::Done)
     }
@@ -72,7 +71,6 @@ impl Consumes<Paid> for Reports {
 
 #[async_trait::async_trait]
 impl Replicates<Joined> for Reports {
-    const NECESSITY: Necessity = Necessity::Optional;
     async fn fold(&self, _ev: Joined, _tx: &mut ModuleTx<'_, Self>) -> anyhow::Result<()> {
         Ok(())
     }
@@ -97,8 +95,8 @@ impl Module for Reports {
         "reports"
     }
     contract! {
-        consumes: [Paid],
-        replicates: [Joined],
+        consumes: [optional Paid],
+        replicates: [optional Joined],
     }
     fn routes(&self, mc: &ModuleCtx<Self>) -> Option<ApiRouter<AppCtx>> {
         let wired = serde_json::json!({
@@ -183,6 +181,13 @@ impl Module for Addon {
     }
     fn requires(&self) -> Requirements {
         paid_wired()
+    }
+    fn schedules(&self) -> Vec<Schedule<Self>> {
+        vec![Schedule::every(
+            "refresh",
+            std::time::Duration::from_secs(3600),
+            |_, _| async { Ok(()) },
+        )]
     }
     fn routes(&self, _mc: &ModuleCtx<Self>) -> Option<ApiRouter<AppCtx>> {
         Some(ApiRouter::new().api_route("/", get(|| async { "addon" })))

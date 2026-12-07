@@ -70,6 +70,16 @@ impl Contract {
     }
 
     pub fn consumes_for<E: Event, M: Consumes<E>>(&mut self) {
+        self.consumes_with::<E, M>(<M as Consumes<E>>::NECESSITY);
+    }
+
+    /// `contract!`'s `optional` marker. The impl's `NECESSITY` cannot make
+    /// the edge required again: either one marking it optional is enough.
+    pub fn consumes_optional_for<E: Event, M: Consumes<E>>(&mut self) {
+        self.consumes_with::<E, M>(Necessity::Optional);
+    }
+
+    fn consumes_with<E: Event, M: Consumes<E>>(&mut self, necessity: Necessity) {
         self.trust.push((E::NAME, E::TRUST));
         let binder: Binder = Box::new(|any, rt| {
             let module: Arc<M> = any.downcast::<M>().expect("module type mismatch in binder");
@@ -82,7 +92,7 @@ impl Contract {
         });
         self.consumers.push(ConsumerDecl {
             name: E::NAME,
-            necessity: <M as Consumes<E>>::NECESSITY,
+            necessity,
             type_name: short_type_name::<E>(),
             replica: false,
             binder,
@@ -90,6 +100,15 @@ impl Contract {
     }
 
     pub fn replicates_for<E: Event, M: Replicates<E>>(&mut self) {
+        self.replicates_with::<E, M>(<M as Replicates<E>>::NECESSITY);
+    }
+
+    /// As [`Self::consumes_optional_for`].
+    pub fn replicates_optional_for<E: Event, M: Replicates<E>>(&mut self) {
+        self.replicates_with::<E, M>(Necessity::Optional);
+    }
+
+    fn replicates_with<E: Event, M: Replicates<E>>(&mut self, necessity: Necessity) {
         self.trust.push((E::NAME, E::TRUST));
         let binder: Binder = Box::new(|any, rt| {
             let module: Arc<M> = any.downcast::<M>().expect("module type mismatch in binder");
@@ -102,7 +121,7 @@ impl Contract {
         });
         self.consumers.push(ConsumerDecl {
             name: E::NAME,
-            necessity: <M as Replicates<E>>::NECESSITY,
+            necessity,
             type_name: short_type_name::<E>(),
             replica: true,
             binder,
