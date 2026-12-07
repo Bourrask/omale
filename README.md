@@ -46,7 +46,7 @@ When the log shows `omale host listening addr=127.0.0.1:8080`:
 $ curl -X POST localhost:8080/orgs/acme/tasks \
     -H 'content-type: application/json' -d '{"title":"hello"}'
 {"id":"2a00151d-a7ea-491f-b9e4-748ece2fc42e"}
-$ curl localhost:8080/stats/orgs/acme/tasks
+$ sleep 1; curl localhost:8080/stats/orgs/acme/tasks
 {"created":1}
 $ curl localhost:8080/reports
 {"error":"entitlement","reason":"feature 'reports.premium' is not granted"}
@@ -57,7 +57,8 @@ $ curl localhost:8080/reports
   `acme`. Any other org answers `403 {"error":"not_a_member"}`.
 - The create wrote the task and a `TaskCreated` event in one transaction.
   The `stats` module counted it from that event: it never reads the `tasks`
-  table, and `tasks` does not know it exists.
+  table, and `tasks` does not know it exists. Delivery is asynchronous,
+  so the count reads `0` until the relay hands the event over a moment later.
 - `/reports` needs the feature `reports.premium`, which nobody holds.
 
 The API reference is at <http://localhost:8080/docs>. Each `just run-example`

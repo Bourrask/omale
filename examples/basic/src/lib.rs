@@ -117,8 +117,7 @@ async fn create_task(
             .bind(&scope.org().0)
             .bind(&body.title)
             .fetch_one(tx.conn())
-            .await
-            .map_err(anyhow::Error::from)?;
+            .await?;
     enqueue(
         &mut tx,
         &TaskCreated {
@@ -142,8 +141,7 @@ async fn list_tasks(
     let rows: Vec<(Uuid, String)> =
         sqlx::query_as("SELECT id, title FROM tasks ORDER BY created_at")
             .fetch_all(tx.conn())
-            .await
-            .map_err(anyhow::Error::from)?;
+            .await?;
     Ok(Json(
         rows.into_iter()
             .map(|(id, title)| TaskRow { id, title })
@@ -215,8 +213,7 @@ async fn task_count(
     let mut tx = scope.tx(&mc).await?;
     let created: Option<(i64,)> = sqlx::query_as("SELECT created FROM task_counts")
         .fetch_optional(tx.conn())
-        .await
-        .map_err(anyhow::Error::from)?;
+        .await?;
     Ok(Json(TaskCount {
         created: created.map(|(n,)| n).unwrap_or(0),
     }))
