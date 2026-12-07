@@ -184,7 +184,6 @@ API reference: `cargo doc -p omale --open`.
 | `omale-shell` | The default frontend shell, and `@omale/shell-kit` to build your own. |
 | `omale-ui-build` | Build-script helper: builds a crate's UI with pnpm into `OUT_DIR` for embedding. |
 | `omale-debug` | Dev-only console over outboxes, inboxes and dead letters, served on the operator listener. |
-| `omale-embedded-pg` | Embedded Postgres for desktop and standalone installs, with offline bundles and unattended major upgrades. |
 | `omale-conformance` | The guarantee suite, including compile-fail tests for misuse that must not compile. |
 | `examples/basic` | The quickstart example: a migration, an org-scoped route, an event loop, a directory, a gated module. |
 

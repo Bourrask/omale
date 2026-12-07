@@ -67,17 +67,6 @@ test-nats: db-up
 bless: db-up
     TRYBUILD=overwrite cargo test -p omale-conformance --test compile_fail
 
-# Embedded Postgres tests (fresh init + major upgrade) with no network at all,
-# from a bundle fetched into target/pg-bundle first. Not as root: Postgres
-# refuses it. Set GITHUB_TOKEN to avoid the anonymous rate limit on the fetch.
-test-embedded-pg:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    export OMALE_EMBEDDED_PG_TEST_BUNDLE="{{justfile_directory()}}/target/pg-bundle"
-    cargo run -q -p omale-embedded-pg --example fetch-bundle -- "$OMALE_EMBEDDED_PG_TEST_BUNDLE" 16 17
-    cargo test -p omale-embedded-pg --no-run
-    tools/airgap -- cargo test -p omale-embedded-pg --offline -- --include-ignored --test-threads=1
-
 fmt:
     cargo fmt --all
 

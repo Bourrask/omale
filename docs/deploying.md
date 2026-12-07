@@ -128,12 +128,39 @@ image.
 
 ## Embedded Postgres
 
-For desktop and standalone installs, `omale-embedded-pg` runs a Postgres the
-binary owns: `EmbeddedDb::start(DbOptions { root, pinned_major, database,
-install_dir, bundle })`, then `.database_url(db.url())` on the host and
-`app.serve_until(fut)` to stop gracefully without a signal. A `bundle`
-directory of Postgres archives (from `omale_embedded_pg::fetch_bundle`) keeps
-it off the network.
-When an update pins a newer major, it dumps, restores into a new cluster and
-keeps the old as `backup-v<N>`; a crash at any point leaves either the old
-cluster live or the upgrade completed at the next start.
+For desktop and standalone installs, the separate `omale-embedded-pg` project
+runs a Postgres the binary owns. Pass its URL to `.database_url(...)` and stop
+with `app.serve_until(fut)`.
+
+## Details: what lives in the database
+
+Every boot creates each module's schema and role and runs its migrations. All
+steps are idempotent; replicas can start together. Module role passwords are
+generated on first boot and readable by the owner only. With
+`OMALE_CREDENTIAL_KEY` they are derived from the key instead: changing the
+key changes every password, and all instances must restart together.
+
+Each module gets a schema `m_<module>` (lower-cased, other characters as `_`)
+and a login role `om_<hash>` that reaches only that schema. Roles are
+server-wide and outlive a dropped database. Each carries the comment
+`omale module role of database <database>` to name its database. Beside the
+module's own tables the framework keeps `_omale_outbox`, `_omale_inbox` and
+`_omale_declared` there, plus `_omale_grants` for a grants replica.
+
+The host's own tables live in schema `omale`:
+
+| Table                | Holds                                                |
+| -------------------- | ---------------------------------------------------- |
+| `deployment`         | the deployment id minted on first boot               |
+| `membership`         | who belongs to which org, folded from the directory  |
+| `grants`             | entitlement grants, folded from the authorities      |
+| `dlq`                | dead letters with their full envelope                |
+| `relay_lease`        | each module relay's leader and fencing epoch         |
+| `relay_checkpoint`   | each module's last relayed outbox seq (`Log` source) |
+| `replica_bootstrap`  | which replicas were bootstrapped from a snapshot     |
+| `schedule_runs`      | schedule slot claims, pruned by the framework        |
+| `module_credentials` | stored module role passwords                         |
+
+You may read any of these. Change them only through ops.
+[Operations](operations.md#details-rows-you-must-not-delete) lists the rows you
+must never delete and the one manual cleanup.

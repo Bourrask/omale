@@ -4,7 +4,6 @@ members = [
     "crates/omale",
     "crates/omale-es",
     "crates/omale-debug",
-    "crates/omale-embedded-pg",
     "crates/omale-shell",
     "crates/omale-ui-build",
     "crates/omale-conformance",

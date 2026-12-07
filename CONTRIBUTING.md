@@ -29,10 +29,12 @@ Each test creates a throwaway `omale_test_*` database and drops it when done.
 Set `OMALE_TEST_KEEP_DB=1` to keep it for inspection; `just db-sweep` drops
 what killed processes leave behind.
 
-Other recipes: `just test-conformance` (the guarantee suite only),
-`just test-nats` (NATS transport, starts a JetStream server),
-`just test-embedded-pg` (embedded Postgres with no network),
-`just test-ui` (pnpm tests), `just chart-lint chart-test` (Helm chart).
+Other recipes:
+
+- `just test-conformance` runs the guarantee suite only.
+- `just test-nats` tests the NATS transport and starts a JetStream server.
+- `just test-ui` runs the pnpm tests.
+- `just chart-lint chart-test` checks the Helm chart.
 
 ## Toolchain bumps
 
