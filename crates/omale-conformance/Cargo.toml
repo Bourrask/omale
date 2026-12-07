@@ -20,7 +20,8 @@ async-trait.workspace = true
 axum.workspace = true
 
 [dev-dependencies]
-omale = { workspace = true, features = ["testing"] }
+# `otel` for the span-capture tests of what the host traces.
+omale = { workspace = true, features = ["testing", "otel"] }
 omale-es.workspace = true
 tokio.workspace = true
 uuid.workspace = true

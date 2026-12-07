@@ -6,13 +6,12 @@ license.workspace = true
 description = "An empty vessel: the tools to build a service, and nothing that is a service."
 
 [features]
-default = ["otel"]
 # Test-host support (in-crate so it can reach host internals): `omale::testing`.
 testing = ["opentelemetry_sdk?/testing"]
 # NATS transport for the event plane (src/events/nats.rs).
 nats = ["dep:async-nats"]
-# OpenTelemetry export (src/telemetry/): compiled in by default, active
-# only when `OTEL_EXPORTER_OTLP_ENDPOINT` (or a per-signal endpoint) is set.
+# OpenTelemetry export (src/telemetry/), active only when
+# `OTEL_EXPORTER_OTLP_ENDPOINT` (or a per-signal endpoint) is set.
 otel = [
     "dep:opentelemetry",
     "dep:opentelemetry_sdk",

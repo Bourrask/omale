@@ -89,6 +89,7 @@ lint: fmt-check clippy file-length
 
 clippy:
     cargo clippy --workspace --all-targets --all-features -- -D warnings
+    cargo clippy --workspace -- -D warnings
 
 file-length:
     tools/check-file-length

@@ -26,7 +26,7 @@ environment and config files. This page is the reference for both.
 | `OMALE_METRICS_TOKEN` | bearer token required on `/metrics` |
 | `OMALE_CREDENTIAL_KEY` | derive module role passwords instead of storing them |
 | `RUST_LOG` | log filter, default `info`; logs go to stderr |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_*` | export spans and logs over OTLP/HTTP; unset, nothing leaves the process |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_*` | export spans and logs over OTLP/HTTP (needs omale with `features = ["otel"]`); unset, nothing leaves the process |
 
 A builder call (`.database_url(...)`, `.addr(...)`, ...) beats its variable.
 

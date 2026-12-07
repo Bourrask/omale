@@ -97,5 +97,5 @@ A breaking change bumps the version and adds an `upcast`
 ([Events](events.md#changing-an-event)), which snapshots to a new file. For an
 additive change, delete the stale snapshot and rerun.
 
-`omale::testing::capture_traces()` records emitted spans. The fixtures in
+`omale::testing::capture_traces()` (feature `otel`) records emitted spans. The fixtures in
 `crates/omale-conformance/src/` are small complete modules worth reading.

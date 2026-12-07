@@ -51,8 +51,27 @@ pub fn init() -> anyhow::Result<Guard> {
     #[cfg(not(feature = "otel"))]
     {
         registry.try_init()?;
+        if let Some(var) = endpoint_without_export(|k| std::env::var(k).ok()) {
+            tracing::warn!(
+                "{var} is set, but this binary was built without omale's `otel` feature: \
+                 no spans or logs are exported"
+            );
+        }
         Ok(Guard {})
     }
+}
+
+/// An OTLP endpoint is a request for export; a binary that cannot export must
+/// say so rather than leave its operator waiting for traces that never come.
+#[cfg_attr(all(feature = "otel", not(test)), allow(dead_code))]
+fn endpoint_without_export(env: impl Fn(&str) -> Option<String>) -> Option<&'static str> {
+    [
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+    ]
+    .into_iter()
+    .find(|k| env(k).is_some_and(|v| !v.trim().is_empty()))
 }
 
 /// The W3C `traceparent` of `span`, when it is part of an exported (or
@@ -228,3 +247,36 @@ pub(crate) fn record(field: &'static str, value: &str) {
 
 #[cfg(feature = "otel")]
 pub(crate) mod otel;
+
+#[cfg(test)]
+mod tests {
+    use super::endpoint_without_export;
+
+    fn env<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |k| {
+            vars.iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| v.to_string())
+        }
+    }
+
+    #[test]
+    fn an_endpoint_without_the_otel_feature_is_named() {
+        assert_eq!(endpoint_without_export(env(&[])), None);
+        assert_eq!(
+            endpoint_without_export(env(&[("OTEL_EXPORTER_OTLP_ENDPOINT", " ")])),
+            None
+        );
+        assert_eq!(
+            endpoint_without_export(env(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c:4318")])),
+            Some("OTEL_EXPORTER_OTLP_ENDPOINT")
+        );
+        assert_eq!(
+            endpoint_without_export(env(&[(
+                "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+                "http://c:4318/v1/logs"
+            )])),
+            Some("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT")
+        );
+    }
+}
