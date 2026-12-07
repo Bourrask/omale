@@ -263,8 +263,13 @@ impl Binder<'_> {
         if operator_surface.is_some() || (setup.operator_router.is_some() && !m.mount_at_root) {
             bound.operator_modules.push(m.name);
         }
-        let router = with_ui_assets(setup.router, user_surface);
-        let operator_router = with_ui_assets(setup.operator_router, operator_surface);
+        let router = with_ui_assets(m.name, m.mount_at_root, setup.router, user_surface);
+        let operator_router = with_ui_assets(
+            m.name,
+            m.mount_at_root,
+            setup.operator_router,
+            operator_surface,
+        );
         // Shared by both listeners' router layers and both manifest slots;
         // all four answer identically.
         let gates = ModuleGates {

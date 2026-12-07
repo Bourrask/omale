@@ -19,16 +19,26 @@ async fn serve_openapi(Extension(api): Extension<Arc<OpenApi>>) -> impl IntoResp
 }
 
 /// A surface with no routes still gets a router of its own, to serve its
-/// assets.
+/// assets. They always answer at `/<module-id>/_ui/`, the one base a remote is
+/// built for; a root-mounted router carries that prefix itself (which also
+/// keeps two root-mounted UIs from colliding).
 pub(super) fn with_ui_assets(
+    module: &str,
+    at_root: bool,
     router: Option<ApiRouter<AppCtx>>,
     surface: Option<&crate::frontend::UiSurface>,
 ) -> Option<ApiRouter<AppCtx>> {
+    let path = if at_root {
+        format!("{}{{*path}}", crate::frontend::ui_base(module))
+    } else {
+        "/_ui/{*path}".to_string()
+    };
     match surface {
-        Some(surface) => Some(router.unwrap_or_else(ApiRouter::new).route(
-            "/_ui/{*path}",
-            crate::frontend::serve_dir_route(surface.assets),
-        )),
+        Some(surface) => Some(
+            router
+                .unwrap_or_else(ApiRouter::new)
+                .route(&path, crate::frontend::serve_dir_route(surface.assets)),
+        ),
         None => router,
     }
 }

@@ -28,14 +28,10 @@ fn frontend(&self) -> Option<Frontend> {
 }
 ```
 
-- Files are served under `/<module-id>/_ui/`: the `user` surface on the app
-  listener, the `operator` surface only on the operator listener.
-- `entry` is the source path; the host resolves it through Vite's manifest.
-- `shared` pins the React version. The shell loads one React for every
-  remote, so the host refuses to boot when two modules disagree.
-- Client paths live under `/ui/`, so a reload never lands on an API mount.
-
-## Building
+The host serves the files under `/<module-id>/_ui/`. The `user` surface is on
+the app listener. The `operator` surface is only on the
+[operator](concepts.md#operator) listener. `shared` pins the React version: the
+shell loads one React for every remote.
 
 ## 2. Build it with cargo
 

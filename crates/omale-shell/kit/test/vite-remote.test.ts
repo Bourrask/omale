@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { pickSurface } from "../vite-remote.ts";
+import { omaleRemote, pickSurface } from "../vite-remote.ts";
 
 describe("pickSurface", () => {
   const both = { user: "src/user.tsx", operator: "src/operator.tsx" };
@@ -14,5 +14,14 @@ describe("pickSurface", () => {
   it("refuses an ambiguous or undeclared mode", () => {
     assert.throws(() => pickSurface(both, "production"), /--mode/);
     assert.throws(() => pickSurface({}, "user"), /--mode/);
+  });
+});
+
+describe("omaleRemote", () => {
+  // The host serves every module's UI there, root-mounted routes or not.
+  it("builds for the module's /<id>/_ui/ base", () => {
+    const [plugin] = omaleRemote({ module: "tasks", entries: { user: "src/user.tsx" } });
+    const config = plugin!.config as (c: object, e: { command: string; mode: string }) => { base?: string };
+    assert.equal(config({}, { command: "build", mode: "user" }).base, "/tasks/_ui/");
   });
 });

@@ -591,3 +591,77 @@ async fn serve_binds_the_operator_surface_only_on_the_operator_address() -> anyh
     task.abort();
     Ok(())
 }
+
+/// Root-mounted routes, UI and operator UI: a remote is built for one base,
+/// `/<module-id>/_ui/`, whatever the module's route mount.
+struct AtRoot(&'static str);
+
+impl Module for AtRoot {
+    type Config = ();
+    fn name(&self) -> &'static str {
+        self.0
+    }
+    fn mount_at_root(&self) -> bool {
+        true
+    }
+    fn routes(&self, _mc: &ModuleCtx<Self>) -> Option<ApiRouter<AppCtx>> {
+        let path: &'static str = Box::leak(format!("/{}-api", self.0).into_boxed_str());
+        Some(ApiRouter::new().api_route(path, get(|| async { "ok" })))
+    }
+    fn frontend(&self) -> Option<Frontend> {
+        let surface = || UiSurface {
+            assets: &UI,
+            entry: "src/main.ts",
+            nav: &[],
+        };
+        Some(Frontend {
+            user: Some(surface()),
+            operator: Some(surface()),
+            shared: &[],
+        })
+    }
+}
+
+#[tokio::test]
+async fn root_mounted_module_ui_is_served_under_its_module_prefix() -> anyhow::Result<()> {
+    let app = omale::testing::spawn(
+        Host::new()
+            .module(AtRoot("first"))
+            .module(AtRoot("second"))
+            .authenticator(DevAuthenticator::default())
+            .entitlement(Open),
+    )
+    .await?;
+
+    for id in ["first", "second"] {
+        let asset = format!("/{id}/_ui/assets/entry-abc12345.js");
+        let (_, doc) = app
+            .req("GET", "/manifest.json", Some("alice"), None)
+            .await?;
+        assert_eq!(module(&doc, id)["mount"], "/");
+        assert_eq!(module(&doc, id)["ui"]["entry"], asset.as_str());
+        let (status, headers, _) = app.get_raw(&asset).await?;
+        assert_eq!(status, 200, "{asset} on the app listener");
+        assert_eq!(headers["content-type"], "text/javascript");
+        // Chunks the entry imports resolve against the same base.
+        assert_eq!(
+            app.get_raw(&format!("/{id}/_ui/assets/style-def67890.css"))
+                .await?
+                .0,
+            200
+        );
+
+        let (_, doc) = app
+            .operator_req("GET", "/manifest.json", Some("alice"), None)
+            .await?;
+        assert_eq!(module(&doc, id)["ui"]["entry"], asset.as_str());
+        assert_eq!(app.operator_get_raw(&asset).await?.0, 200);
+
+        let (status, body) = app
+            .req("GET", &format!("/{id}-api"), Some("alice"), None)
+            .await?;
+        assert_eq!((status.as_u16(), body.as_str()), (200, Some("ok")));
+    }
+    assert_eq!(app.get_raw("/_ui/assets/entry-abc12345.js").await?.0, 404);
+    Ok(())
+}

@@ -225,7 +225,7 @@ fn manifest_ui(
             surface.entry
         )
     })?;
-    let entry = format!("{}/_ui/{file}", mount.trim_end_matches('/'));
+    let entry = format!("{}{file}", crate::frontend::ui_base(module));
     let feature = |gate: &Option<RequiresState>| {
         gate.as_ref()
             .and_then(|g| g.requirements.feature.as_ref())
