@@ -102,13 +102,17 @@ fn dev_authenticator(
         "{} set, but auth resolved to dev (debug-build default); set OMALE_AUTH=proxy",
         proxy_knobs.join(", ")
     );
-    // An op serves no HTTP, so nobody can claim an identity through it.
-    if serving {
-        tracing::warn!(
-            "auth: dev. X-Debug-Subject picks the identity (default 'dev'); debug builds only"
-        );
+    if let Some(warning) = dev_warning(serving) {
+        tracing::warn!("{warning}");
     }
     Ok(vec![Box::new(DevAuthenticator::default())])
+}
+
+/// An op serves no HTTP: nobody can claim an identity through it.
+fn dev_warning(serving: bool) -> Option<&'static str> {
+    serving.then_some(
+        "auth: dev. X-Debug-Subject picks the identity (default 'dev'); debug builds only",
+    )
 }
 
 fn proxy_authenticator(
