@@ -24,8 +24,8 @@ services:
       dockerfile: docker/Dockerfile
     environment:
       OMALE_DATABASE_URL: postgres://omale:omale@db:5432/postgres
-      # Release builds default to proxy auth (and refuse dev): identity
-      # comes from the fronting proxy, trusted only with its secret.
+      # Release builds need OMALE_AUTH (and refuse dev): identity comes from
+      # the fronting proxy, trusted only with its secret.
       OMALE_AUTH: proxy
       OMALE_AUTH_PROXY_SECRET: local-only
     # No published port: the app is reachable only through the proxy.

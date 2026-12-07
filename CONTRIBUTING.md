@@ -48,6 +48,5 @@ the diff. Never edit those files by hand.
 - A new guarantee gets a test in `omale-conformance`. Use a compile-fail case
   when the claim is "this cannot be written", an integration test otherwise.
 - Changed behaviour updates the matching guide in `docs/`.
-- A change under `charts/omale` bumps `version` in `Chart.yaml`.
 - `schemars` (0.9) and the React version are part of the public contract. Bump
   them deliberately.

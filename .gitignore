@@ -1,5 +1,4 @@
 /target
 node_modules
-/target-*
 core
 core.[0-9]*

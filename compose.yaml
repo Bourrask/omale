@@ -6,18 +6,6 @@
 #   DB   localhost:5433          (same convention as the just recipes)
 name: omale
 
-# Dev containers run as the host user (set OMALE_UID / OMALE_GID if not
-# 1000:100) so nothing in the mounted tree ends up root-owned, and share the
-# host's pnpm store at its host path so one node_modules serves both sides.
-# The store must exist on the host first (any host `pnpm install` makes it).
-x-host-user: &host-user "${OMALE_UID:-1000}:${OMALE_GID:-100}"
-x-pnpm-store: &pnpm-store
-  type: bind
-  source: ${HOME}/.local/share/pnpm/store
-  target: ${HOME}/.local/share/pnpm/store
-  bind:
-    create_host_path: false
-
 services:
   db:
     image: postgres:16-alpine
@@ -40,9 +28,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dev
-    user: *host-user
     environment:
-      pnpm_config_store_dir: ${HOME}/.local/share/pnpm/store
+      pnpm_config_store_dir: /pnpm-store
       # Parallel rustc jobs (each can take GBs); raise it on a roomy machine.
       CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-2}
       OMALE_DATABASE_URL: postgres://omale:omale@db:5432/postgres
@@ -52,9 +39,16 @@ services:
       - "${OMALE_API_PORT:-8080}:8080"
     volumes:
       - .:/work
-      - *pnpm-store
       - cargo-registry:/usr/local/cargo/registry
       - target:/target
+      - pnpm-store:/pnpm-store
+      # The container's own node_modules (the root's, and each workspace
+      # member's that pnpm creates): a host install and the container's would
+      # otherwise overwrite each other. In a fresh clone these mount points
+      # appear as empty root-owned directories; `rmdir` them before a host
+      # `pnpm install`.
+      - node-modules:/work/node_modules
+      - node-modules-shell-ui:/work/crates/omale-shell/ui/node_modules
     depends_on:
       db:
         condition: service_healthy
@@ -63,3 +57,6 @@ volumes:
   db:
   cargo-registry:
   target:
+  pnpm-store:
+  node-modules:
+  node-modules-shell-ui:

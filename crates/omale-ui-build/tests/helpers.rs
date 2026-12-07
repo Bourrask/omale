@@ -107,9 +107,8 @@ fn the_install_lock_spans_every_workspace() {
 }
 
 #[test]
-fn installs_and_builds_never_prompt_or_reinstall_on_their_own() {
-    assert_eq!(install::INSTALL[..2], ["install", "--frozen-lockfile"]);
-    assert!(install::INSTALL.contains(&"--config.confirm-modules-purge=false"));
+fn installs_and_builds_never_reinstall_on_their_own() {
+    assert_eq!(install::INSTALL, ["install", "--frozen-lockfile"]);
     // pnpm's pre-run check would install outside the lock.
     assert_eq!(install::RUN_BUILD[1..], ["run", "build"]);
     assert!(install::RUN_BUILD[0] == "--config.verify-deps-before-run=false");

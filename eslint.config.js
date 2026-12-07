@@ -8,7 +8,7 @@ import globals from "globals";
 
 export default tseslint.config(
   {
-    ignores: ["**/node_modules/**", "**/dist/**", "target/**", "target-*/**", "**/*.d.ts"],
+    ignores: ["**/node_modules/**", "**/dist/**", "target/**", "**/*.d.ts"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

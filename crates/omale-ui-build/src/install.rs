@@ -23,14 +23,7 @@ pub const ROOT_INPUTS: [&str; 5] = [
     "Cargo.lock",
 ];
 
-/// `confirm-modules-purge=false`: a tree linked from another pnpm store (a
-/// dev container building the host's mounted workspace) would otherwise hit
-/// a TTY prompt and abort.
-pub const INSTALL: [&str; 3] = [
-    "install",
-    "--frozen-lockfile",
-    "--config.confirm-modules-purge=false",
-];
+pub const INSTALL: [&str; 2] = ["install", "--frozen-lockfile"];
 
 /// pnpm's own pre-run dependency check stays off: the install is this
 /// crate's, under the lock.
