@@ -103,6 +103,18 @@ is required, and boot fails without a producer. Mark it optional with
 product can then leave the producer out, and the feature that needs it stands
 down:
 
+## Relay source
+
+`Host::relay_source(...)` picks how relays read every module's outbox:
+
+- `RelaySource::Table` (default): published rows are deleted, so the outbox
+  is a queue and stays small. Pick it unless you need the history.
+- `RelaySource::Log`: rows are kept and a per-module checkpoint
+  (`omale.relay_checkpoint`) advances past published ones, so the outbox is
+  an event history you can audit (the debug console shows it). The
+  relay waits for every older transaction still open in the database, so a
+  long one delays publishing. Nothing prunes the log.
+
 ## Replicas and snapshots
 
 A module that needs another's data to answer its own queries keeps a copy in

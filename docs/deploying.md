@@ -120,6 +120,9 @@ the events it stages and every reaction share one trace.
 Any number of instances can serve one database: each module's relay has one
 leader at a time (a fenced lease) and each schedule slot runs once. Module
 slices that split a produce/consume edge need [NATS](events.md#nats).
+Under [`RelaySource::Log`](events.md#relay-source) outbox tables grow without
+bound: delete rows at or below the module's `omale.relay_checkpoint` seq on
+your own schedule.
 
 [`charts/omale`](../charts/omale/README.md) deploys a product on Kubernetes.
 The root `Dockerfile` builds a static musl binary into a `scratch` image
