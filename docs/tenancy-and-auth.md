@@ -129,3 +129,104 @@ query by the org the transaction is bound to:
 Under `scope.tx`, `SELECT title FROM tasks` with no `WHERE` returns only the
 caller's org, and Postgres refuses an insert with another org's `org_id`.
 Unlisted tables are not filtered.
+
+## Memberships
+
+The membership guard reads the host's own table. One module, the
+[directory](concepts.md#directory), fills it by emitting
+`omale::MembershipChanged` (an [event](concepts.md#event)). Declare it with
+`Host::directory("members")`.
+
+```rust
+pub async fn add_member(
+    mc: &ModuleCtx<Members>,
+    org: &str,
+    subject: &str,
+    role: &str,
+) -> anyhow::Result<()> {
+    let mut tx = mc.tx().await?;
+    // Write your own invitation or member row here, in the same transaction.
+    enqueue(
+        &mut tx,
+        &MembershipChanged {
+            subject: SubjectId(subject.into()),
+            org: OrgId(org.into()),
+            role: Some(Role(role.into())),
+        },
+    )
+    .await?;
+    tx.commit().await
+}
+```
+
+`Members` declares `Produces<MembershipChanged>` like any producer
+([Events](events.md#declaring-and-producing)). `role: None` revokes. The host
+believes this record only from the directory; no other module can make
+someone a member. A module that needs membership facts keeps a
+[replica](concepts.md#replica) of the event in its own schema. It never reads
+the host's table. `examples/basic` has a minimal directory.
+
+## Operators
+
+An [operator](concepts.md#operator) passes every
+[feature gate](concepts.md#feature-gate); modules carry no bypass code.
+Operator routes and operator UIs are served only on the operator listener
+(`OMALE_OPERATOR_ADDR`), and nowhere without one. Keep it off the public
+ingress, behind a stricter proxy.
+
+`Module::operator_routes` mounts like `routes`, but these routes are not
+org-scoped. Extract `omale::Operator` and read across orgs explicitly:
+
+```rust
+async fn all_task_counts(
+    _op: Operator,
+    Extension(mc): Extension<ModuleCtx<Stats>>,
+) -> Result<Json<Vec<OrgTaskCount>>, ApiError> {
+    let mut tx = mc.tx_cross_org().await?;
+    let rows: Vec<(String, i64)> =
+        sqlx::query_as("SELECT org_id, created FROM task_counts ORDER BY org_id")
+            .fetch_all(tx.conn())
+            .await?;
+    // ...
+}
+```
+
+Operator routes are not mounted on the app listener, which answers them 404. On
+the operator listener, `omale::Operator` answers 403
+`{"error":"operator_required"}` to a caller without the operator mark. Tests
+mark an operator with `.operators(["ops"])` and call `app.operator_req(...)`
+(`examples/basic/tests/operator.rs`).
+
+## What can go wrong
+
+| Symptom                                   | Cause and fix                                                                     |
+| ----------------------------------------- | --------------------------------------------------------------------------------- |
+| 401 on an org route                       | No authenticator recognised the caller. Under `dev`, send `X-Debug-Subject`.      |
+| 403 `{"error":"not_a_member"}`            | Not a current member of that org. Emit `MembershipChanged` from the directory.    |
+| Every org-table query errors              | The code uses `mc.tx()`. Use `scope.tx`, `tx_for_org` or `tx_cross_org`.          |
+| A consumer dead-letters on an org table   | The event was staged in an unbound transaction. Stage it in a bound one.          |
+| Boot fails with an `OMALE_AUTH*` variable | The binary installs `.authenticator(...)`, which fixes auth. Remove the variable. |
+| Boot fails in release                     | `OMALE_AUTH` is unset or `dev`. Set `OMALE_AUTH=proxy`.                           |
+| 403 `{"error":"operator_required"}`       | The caller is not an operator. On the app listener the path is a 404.             |
+
+## Details
+
+- A failed membership lookup is a 500, never a pass. `OrgScope` outside
+  `org_scoped` is a 500. A revocation wins over earlier role grants.
+- An event carries its producer's org binding to each consumer, on its
+  [envelope](concepts.md#envelope).
+- Org ids are opaque, but a blank id, one containing `*` (the every-org value)
+  or one with control characters is never bound. The guard refuses it like a
+  non-member and `tx_for_org` returns an error. A `MembershipChanged` naming it
+  is rejected unfolded. An event whose envelope carries it dead-letters. A
+  snapshot item naming it fails the replica's bootstrap.
+- Anyone who can reach a `proxy` listener directly can forge any identity. Keep
+  it behind the proxy, or set trusted peers or a shared secret. Failing headers
+  get a 401.
+- Host policy can add the operator mark, never remove it:
+  `.operators(["alice"])`, or `.operator_by_listener()` for everyone
+  authenticated on the operator listener. Each has an environment form. Under
+  `dev`, the default subject is an operator on the operator listener only.
+- `operator_routes` mount under `/<module-id>`, or at the root with
+  `mount_at_root`.
+- `SingleTenant` answers every request with one local user, for desktop builds.

@@ -48,6 +48,8 @@ $ curl -X POST localhost:8080/orgs/acme/tasks \
 {"id":"2a00151d-a7ea-491f-b9e4-748ece2fc42e"}
 $ sleep 1; curl localhost:8080/stats/orgs/acme/tasks
 {"created":1}
+$ curl localhost:8081/stats/task-counts
+[{"org_id":"acme","created":1}]
 $ curl localhost:8080/reports
 {"error":"entitlement","reason":"feature 'reports.premium' is not granted"}
 ```
@@ -59,12 +61,16 @@ $ curl localhost:8080/reports
   The `stats` module counted it from that event: it never reads the `tasks`
   table, and `tasks` does not know it exists. Delivery is asynchronous,
   so the count reads `0` until the relay hands the event over a moment later.
+- `:8081` is the operator listener: `/stats/task-counts` reads every org's
+  count and answers only operators (under `dev`, the default subject is one
+  there). The app listener never serves it.
 - `/reports` needs the feature `reports.premium`, which nobody holds.
 
 The API reference is at <http://localhost:8080/docs>. Each `just run-example`
 starts on a fresh `omale_example` database, so it answers as above every
-time. Stop with Ctrl-C and `just db-down`; set `OMALE_ADDR` (e.g.
-`OMALE_ADDR=127.0.0.1:18080 just run-example`) if port 8080 is taken.
+time. Stop with Ctrl-C and `just db-down`; set `OMALE_ADDR` and
+`OMALE_OPERATOR_ADDR` (e.g. `OMALE_ADDR=127.0.0.1:18080 just run-example`) if
+port 8080 or 8081 is taken.
 
 ## A module and a host
 
@@ -204,7 +210,7 @@ API reference: `cargo doc -p omale --open`.
 | `omale-ui-build` | Build-script helper: builds a crate's UI with pnpm into `OUT_DIR` for embedding. |
 | `omale-debug` | Dev-only console over outboxes, inboxes and dead letters, served on the operator listener. |
 | `omale-conformance` | The guarantee suite, including compile-fail tests for misuse that must not compile. |
-| `examples/basic` | The quickstart example: a migration, an org-scoped route, an event loop, a directory, a gated module. |
+| `examples/basic` | The quickstart example: a migration, an org-scoped route, an event loop, a directory, an operator route, a gated module. |
 
 ## Contributing and license
 

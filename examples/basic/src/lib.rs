@@ -8,8 +8,8 @@ use axum::extract::Extension;
 use axum::Json;
 use omale::{
     contract, enqueue, get, org_scoped, post, Access, Ack, ApiError, ApiRouter, AppCtx, Consumes,
-    Event, Host, MembershipChanged, Module, ModuleCtx, ModuleTx, OrgId, OrgScope, Produces,
-    Requirements, Role, SubjectId,
+    Event, Host, MembershipChanged, Module, ModuleCtx, ModuleTx, Operator, OrgId, OrgScope,
+    Produces, Requirements, Role, SubjectId,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -196,6 +196,15 @@ impl Module for Stats {
         ))
     }
 
+    // Served only on the operator listener, at `/stats/task-counts`.
+    fn operator_routes(&self, mc: &ModuleCtx<Self>) -> Option<ApiRouter<AppCtx>> {
+        Some(
+            ApiRouter::new()
+                .api_route("/task-counts", get(all_task_counts))
+                .layer(Extension(mc.clone())),
+        )
+    }
+
     contract! {
         consumes: [TaskCreated],
     }
@@ -217,6 +226,30 @@ async fn task_count(
     Ok(Json(TaskCount {
         created: created.map(|(n,)| n).unwrap_or(0),
     }))
+}
+
+#[derive(Serialize, JsonSchema)]
+struct OrgTaskCount {
+    org_id: String,
+    created: i64,
+}
+
+// `Operator` refuses non-operators: reaching the operator listener is network
+// policy, not an identity check.
+async fn all_task_counts(
+    _op: Operator,
+    Extension(mc): Extension<ModuleCtx<Stats>>,
+) -> Result<Json<Vec<OrgTaskCount>>, ApiError> {
+    let mut tx = mc.tx_cross_org().await?;
+    let rows: Vec<(String, i64)> =
+        sqlx::query_as("SELECT org_id, created FROM task_counts ORDER BY org_id")
+            .fetch_all(tx.conn())
+            .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(org_id, created)| OrgTaskCount { org_id, created })
+            .collect(),
+    ))
 }
 
 // The directory: org-scoped routes admit only members, and the host learns
