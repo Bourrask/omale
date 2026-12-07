@@ -165,11 +165,11 @@ impl App {
         extra: Option<axum::Router>,
         stop: Option<StopFuture>,
     ) -> anyhow::Result<()> {
-        let listener = tokio::net::TcpListener::bind(self.addr).await?;
+        let listener = bind("app", self.addr).await?;
         // Bind the operator listener too before anything claims work: a
         // failed bind must not leave a schedule slot claimed and unrun.
         let operator_listener = match self.operator_addr {
-            Some(addr) => Some((addr, tokio::net::TcpListener::bind(addr).await?)),
+            Some(addr) => Some((addr, bind("operator", addr).await?)),
             None => None,
         };
         self.start_schedules();
@@ -204,6 +204,17 @@ impl App {
         tokio::try_join!(app, operator, relays_stopped)?;
         Ok(())
     }
+}
+
+// The cause goes into the message itself: a main returning the error
+// prints it on one line, naming which listener to move.
+async fn bind(
+    listener: &str,
+    addr: std::net::SocketAddr,
+) -> anyhow::Result<tokio::net::TcpListener> {
+    tokio::net::TcpListener::bind(addr)
+        .await
+        .map_err(|e| anyhow::anyhow!("{listener} listener: cannot bind {addr}: {e}"))
 }
 
 fn serve_listener(

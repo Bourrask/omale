@@ -394,6 +394,56 @@ async fn serve_until_stops_when_the_embedder_says_so() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A port clash names the listener and the address: a host with two
+/// listeners says which one to move.
+#[tokio::test]
+async fn a_failed_bind_names_the_listener_and_address() -> anyhow::Result<()> {
+    let first = omale::testing::spawn(
+        Host::new()
+            .module(Whoami)
+            .authenticator(DevAuthenticator::default())
+            .entitlement(Open),
+    )
+    .await?;
+    let taken = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let taken_addr = taken.local_addr()?;
+    let build = |addr, operator| {
+        Host::new()
+            .module(Whoami)
+            .authenticator(DevAuthenticator::default())
+            .entitlement(Open)
+            .database_url(first.database_url())
+            .spawn_relays(false)
+            .addr(addr)
+            .operator_addr(operator)
+            .build()
+    };
+
+    let err = build(taken_addr, free_addr()?)
+        .await?
+        .serve()
+        .await
+        .unwrap_err();
+    let text = format!("{err:#}");
+    assert!(
+        text.starts_with(&format!("app listener: cannot bind {taken_addr}: ")),
+        "{text}"
+    );
+
+    let err = build(free_addr()?, taken_addr)
+        .await?
+        .serve()
+        .await
+        .unwrap_err();
+    let text = format!("{err:#}");
+    assert!(
+        text.starts_with(&format!("operator listener: cannot bind {taken_addr}: ")),
+        "{text}"
+    );
+    drop(taken);
+    Ok(())
+}
+
 /// The operator policy as the only source of marking, the way an IdP
 /// without groups runs.
 fn plain_dev() -> DevAuthenticator {

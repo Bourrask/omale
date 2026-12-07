@@ -15,8 +15,7 @@ fn host() -> Host<omale::Gated> {
 
 fn runtime(body: &[u8]) -> Value {
     let html = std::str::from_utf8(body).expect("utf-8");
-    let start =
-        html.find("window.__OMALE_SHELL__ = ").unwrap() + "window.__OMALE_SHELL__ = ".len();
+    let start = html.find("window.__OMALE_SHELL__ = ").unwrap() + "window.__OMALE_SHELL__ = ".len();
     let len = html[start..].find(";</script>").unwrap();
     serde_json::from_str(&html[start..start + len]).expect("runtime json")
 }
