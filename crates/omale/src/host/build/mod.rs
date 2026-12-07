@@ -186,6 +186,7 @@ impl Host<Gated> {
         let listen = settings::listen(self)?;
         let auth_chain = settings::auth_chain(self)?;
         validate::module_names(&self.modules)?;
+        validate::named_modules(self)?;
         let module_names: Vec<&'static str> = self.modules.iter().map(|m| m.name).collect();
         let selection = settings::selection(self, &module_names)?;
         let crate::config::Resolved {

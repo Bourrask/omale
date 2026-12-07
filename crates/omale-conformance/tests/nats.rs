@@ -144,6 +144,7 @@ async fn a_forged_source_is_rejected_on_the_wire() -> anyhow::Result<()> {
     let app = omale::testing::spawn(
         Host::new()
             .module(Premium)
+            .module(omale::testing::StandIn("billing"))
             .authorities(["billing"]) // only "billing" may mint grants
             .authenticator(DevAuthenticator::default())
             .entitlement(Open)

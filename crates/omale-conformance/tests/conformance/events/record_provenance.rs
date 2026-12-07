@@ -105,7 +105,9 @@ impl Consumes<NoteFiled> for Watcher {
 fn host(watcher: Watcher) -> Host<omale::Gated> {
     Host::new()
         .module(watcher)
+        .module(omale::testing::StandIn("dir"))
         .directory("dir")
+        .module(omale::testing::StandIn("ledger"))
         .authorities(["ledger"])
         .authenticator(DevAuthenticator::default())
         .entitlement(Open)
@@ -187,7 +189,9 @@ async fn two_trust_declarations_for_one_subject_fail_the_boot() -> anyhow::Resul
         Host::new()
             .module(Watcher::default())
             .module(Lenient::default())
+            .module(omale::testing::StandIn("dir"))
             .directory("dir")
+            .module(omale::testing::StandIn("ledger"))
             .authorities(["ledger"])
             .authenticator(DevAuthenticator::default())
             .entitlement(Open),
@@ -256,10 +260,14 @@ impl Replicates<Ledgered> for Books {
 }
 
 fn ledger_host(producer: &'static str, books: Books) -> Host<omale::Gated> {
-    Host::new()
-        .module(Ledger { name: producer })
-        .module(books)
-        .authorities(["ledger"])
+    let host = Host::new().module(Ledger { name: producer }).module(books);
+    // A rogue producer leaves the declared authority to a stand-in.
+    let host = if producer == "ledger" {
+        host
+    } else {
+        host.module(omale::testing::StandIn("ledger"))
+    };
+    host.authorities(["ledger"])
         .authenticator(DevAuthenticator::default())
         .entitlement(Open)
 }

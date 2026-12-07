@@ -7,6 +7,7 @@ mod framework_records;
 mod health;
 mod metrics;
 mod module_selection;
+mod named_modules;
 mod openapi;
 mod ops;
 mod optional_wiring;

@@ -27,6 +27,29 @@ pub(super) fn module_names(modules: &[PendingModule]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A typo in `.authorities`, `.essential` or `.directory` would otherwise
+/// silently reject every grant or leave a module gated. Checked against the
+/// registered product, not the instance's selection: a deselected module
+/// still runs elsewhere.
+pub(super) fn named_modules(host: &Host<Gated>) -> anyhow::Result<()> {
+    let composed: Vec<&str> = host.modules.iter().map(|m| m.name).collect();
+    let named = host
+        .authorities
+        .iter()
+        .map(|id| (".authorities", *id))
+        .chain(host.essential.iter().map(|id| (".essential", *id)))
+        .chain(host.directory.map(|id| (".directory", id)));
+    for (setting, id) in named {
+        anyhow::ensure!(
+            composed.contains(&id),
+            "{setting}(...) names module '{id}', which the product does not compose \
+             (composed: {})",
+            composed.join(", ")
+        );
+    }
+    Ok(())
+}
+
 /// A reference to a module the product does not compose stands down rather
 /// than failing. Kinds' `prepare` runs later, once config is bound.
 pub(super) fn declared(

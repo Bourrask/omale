@@ -44,7 +44,9 @@ impl Module for Teamwork {
 fn host() -> Host<omale::Gated> {
     Host::new()
         .module(Teamwork)
+        .module(omale::testing::StandIn("dir"))
         .directory("dir")
+        .module(omale::testing::StandIn("billing"))
         .authorities(["billing"])
         .authenticator(DevAuthenticator::default())
         .entitlement(Open)

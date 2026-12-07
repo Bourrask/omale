@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 fn host() -> Host<omale::Gated> {
     Host::new()
         .module(Premium)
+        .module(omale::testing::StandIn("billing"))
         .authorities(["billing"])
         .authenticator(DevAuthenticator::default())
         .entitlement(Open)

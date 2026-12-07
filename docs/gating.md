@@ -51,22 +51,17 @@ pub async fn enable_feature(
 }
 ```
 
-The same event serves other authorities: a `rollout` module granting a flag
-to the whole deployment (`GrantSubject::Deployment`), a licence import
-granting what a signed file lists, a billing module granting a plan's
-features when a payment clears.
+Declare the module as an authority with `.authorities(["admin"])`. The host
+believes `Grant` only from authorities
+([record trust](events-in-depth.md#record-trust)); no other module can unlock
+features. The same event serves other cases:
 
-- `Grant` is believed only from modules listed in `.authorities(["admin"])`
-  ([record trust](events.md#record-trust)).
-- A grant is the current truth for its source and subject (`Deployment`,
-  `Subject(..)` or `Org(..)`): emitting again replaces it, a grant with no
-  features revokes, `valid_until` ends it.
-- Enforcement reads local state. The issuing system being down never blocks
-  a request.
-- `limits` are quotas the gate does not interpret. A module that enforces
-  them keeps a copy with `omale::replicas::grants` (`provision`, `fold`,
-  `granted_limit`), as in
-  [`crates/omale-conformance/src/grants.rs`](../crates/omale-conformance/src/grants.rs).
+- a billing module granting a plan when a payment clears;
+- a licence import;
+- a `rollout` module granting a flag to everyone (`GrantSubject::Deployment`).
+
+The host keeps a local copy of every grant. The issuing system being down never
+blocks a request.
 
 ## Providers
 

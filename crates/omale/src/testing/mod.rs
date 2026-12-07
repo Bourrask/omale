@@ -10,6 +10,7 @@ mod http;
 mod routes;
 #[cfg(feature = "otel")]
 mod spans;
+mod stand_in;
 
 pub use app::{spawn, spawn_on, spawn_serving_on, TestApp};
 pub use db::TestDbUrl;
@@ -17,3 +18,4 @@ pub use events::assert_event_schema;
 pub use routes::{routes_of, RouteEntry, RouteTable};
 #[cfg(feature = "otel")]
 pub use spans::{capture_traces, CapturedSpan, TraceCapture};
+pub use stand_in::StandIn;

@@ -96,7 +96,9 @@ async fn spawn() -> anyhow::Result<omale::testing::TestApp> {
             .module(Plans)
             .module(Premium)
             .module(Bare)
+            .module(omale::testing::StandIn("dir"))
             .directory("dir")
+            .module(omale::testing::StandIn("billing"))
             .authorities(["billing"])
             .authenticator(DevAuthenticator::default())
             .entitlement(Open),

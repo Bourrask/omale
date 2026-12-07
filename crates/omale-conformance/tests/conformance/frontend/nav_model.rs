@@ -154,6 +154,7 @@ fn host() -> Host {
         .module(Desk)
         .module(Vault)
         .module(Plain)
+        .module(omale::testing::StandIn("billing"))
         .authorities(["billing"])
         .authenticator(DevAuthenticator::default())
 }

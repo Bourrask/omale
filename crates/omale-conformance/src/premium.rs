@@ -1,6 +1,6 @@
 use omale::{get, Access, ApiRouter, AppCtx, Module, ModuleCtx, Requirements};
 
-/// A paid-only module: denied unless a grant or licence provider covers
+/// A gated-only module: denied unless a grant or licence provider covers
 /// `premium.feature`.
 #[derive(Default)]
 pub struct Premium;
