@@ -25,3 +25,23 @@ describe("omaleRemote", () => {
     assert.equal(config({}, { command: "build", mode: "user" }).base, "/tasks/_ui/");
   });
 });
+
+describe("omaleRemote dev server", () => {
+  type Cfg = { server?: { host?: string | boolean } };
+  const serve = (user: Cfg) => {
+    const [plugin] = omaleRemote({ module: "tasks", entries: { user: "src/user.tsx" }, port: 5180 });
+    const config = plugin!.config as (c: Cfg, e: { command: string; mode: string }) => Cfg;
+    return config(user, { command: "serve", mode: "development" });
+  };
+
+  // Vite's default `localhost` may resolve to ::1 alone, where the
+  // documented 127.0.0.1 entry URL finds nothing.
+  it("listens on 127.0.0.1 by default", () => {
+    assert.equal(serve({}).server?.host, "127.0.0.1");
+  });
+
+  it("keeps a host the project or --host chose", () => {
+    assert.equal(serve({ server: { host: "0.0.0.0" } }).server?.host, undefined);
+    assert.equal(serve({ server: { host: true } }).server?.host, undefined);
+  });
+});

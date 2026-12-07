@@ -45,7 +45,7 @@ export function pickSurface(
 export function omaleRemote(options: OmaleRemoteOptions): Plugin[] {
   const base = `/${options.module}/_ui/`;
   const dedupe = [...DEDUPE, ...(options.dedupe ?? [])];
-  const config = (_: UserConfig, env: { command: string; mode: string }): UserConfig => {
+  const config = (user: UserConfig, env: { command: string; mode: string }): UserConfig => {
     const common: UserConfig = {
       resolve: { dedupe },
       // Linked packages are TS source: serve them as-is, never pre-bundled.
@@ -56,7 +56,14 @@ export function omaleRemote(options: OmaleRemoteOptions): Plugin[] {
         ...common,
         base: "/",
         // The shell page (another origin) imports the entry cross-origin.
-        server: { port: options.port, strictPort: options.port !== undefined, cors: true },
+        server: {
+          port: options.port,
+          strictPort: options.port !== undefined,
+          cors: true,
+          // Vite's default `localhost` may resolve to ::1 alone, where the
+          // documented 127.0.0.1 entry URL finds nothing.
+          ...(user.server?.host === undefined ? { host: "127.0.0.1" } : {}),
+        },
       };
     }
     const surface = pickSurface(options.entries, env.mode);
