@@ -137,87 +137,28 @@ event stays in the outbox. Fix the cause, then from any instance:
 <binary> op host dlq discard id=<n>              # dropped for good, logged
 ```
 
-Replay re-stages the event into the producer's outbox with the same event
-id, and the serving instances' relays publish it. Consumers that already
-processed it skip it (inbox dedup); every consumer that has not gets a fresh
-delivery, so the replay clears all dead letters of that event, and a new
-failure dead-letters again. The `omale_dlq_events` metric counts what is
-waiting.
+Replay puts the event back in the producer's outbox with the same id. Consumers
+that handled it skip it, and the others get it again. One replay clears every
+dead letter of that event. The `omale_dlq_events` metric counts what is waiting.
 
-## Relay source
+### Changing an event
 
-`Host::relay_source(...)` picks how relays read every module's outbox:
+A new field with `#[serde(default)]` keeps the version. A breaking change bumps
+`const SCHEMA_VERSION: u16` and implements `fn upcast(from, payload)`. Events
+already in outboxes and dead-letter tables then still decode. Without `upcast`,
+old events dead-letter with a named error. A payload newer than the binary is
+refused. Guard shapes with
+[schema snapshots](testing.md#testing-event-versions).
 
-- `RelaySource::Table` (default): published rows are deleted, so the outbox
-  is a queue and stays small. Pick it unless you need the history.
-- `RelaySource::Log`: rows are kept and a per-module checkpoint
-  (`omale.relay_checkpoint`) advances past published ones, so the outbox is
-  an event history you can audit (the debug console shows it). The
-  relay waits for every older transaction still open in the database, so a
-  long one delays publishing. Nothing prunes the log.
+### More
 
-## Replicas and snapshots
+[Events in depth](events-in-depth.md) covers the rest:
 
-A module that needs another's data to answer its own queries keeps a copy in
-its own schema: `impl Replicates<TaskCreated> for Search` with an
-`async fn fold(&self, ev, tx) -> anyhow::Result<()>` that upserts into its own
-table, and `contract! { replicates: [TaskCreated], }`.
-
-A module added to a running product has missed the history, so the producer
-implements `Snapshots<TaskCreated>` (its current truth as a
-`Vec<Snapshot<TaskCreated>>`) and adds `snapshot: TaskCreated` to its
-`contract!`. The first time a replica edge boots on a database, the host
-feeds it the snapshot, then live events. The two can overlap: `fold` must be
-idempotent.
-
-Each item names its org: `Snapshot::for_org(org, ev)` is delivered bound to
-that org, like a live event, so the replica can be an org table (listed in
-`org_tables`). `Snapshot::global(ev)`, or `ev.into()`, is delivered unbound.
-
-## Optional wiring
-
-A consumer that can live without the event marks the edge in its contract:
-`contract! { consumes: [optional TaskCreated], }` (the same in
-`replicates:`). The product may then omit the producer, and the dependent
-feature stands down declaratively: routes behind
-`.route_layer(omale::requires_producer::<TaskCreated>())` answer
-`404 {"error":"unwired","missing":[...]}`; the same requirement on
-`Requirements` drops nav entries and widgets from `/manifest.json`, and on a
-`Schedule` leaves it unregistered. In `Module::requires` it covers the whole
-module, schedules included. `mc.wired::<TaskCreated>()` answers for anything
-else, fixed for the life of the process.
-
-Events produced outside the product are declared so required consumers still
-validate: `Host::external("crm", &["contact.updated"])`.
-
-## Record trust
-
-Records that decide who may do what declare `const TRUST: Trust` on the type:
-`Trust::Authorities` (only from `Host::authorities([...])`, e.g. `omale::Grant`),
-`Trust::Directory` (only from `Host::directory(...)`, e.g.
-`omale::MembershipChanged`) or `Trust::Any` (the default). The host checks the
-producer recorded on the envelope, never a payload field, on live delivery and
-snapshot bootstrap. Two types sharing a subject with different trust fail the
-boot.
-
-## Changing an event
-
-Additive changes (a new field with `#[serde(default)]`) keep the version. A
-breaking change bumps `const SCHEMA_VERSION: u16` and implements
-`fn upcast(from, payload)` to rewrite older JSON, so rows already in outboxes
-and dead-letter tables still decode. A bump without `upcast` dead-letters old
-events with a named error; a payload newer than the binary is refused. Guard
-shapes with [schema snapshots](testing.md#testing-event-versions).
-
-## NATS
-
-By default delivery is in-process: the instance holding a module's relay
-lease delivers to consumers in its own process. To split one product across
-deployments, enable the `nats` feature, add `.nats("nats://nats:4222")` to the
-host, and run each deployment with its slice (`--modules=tasks`, or
-`OMALE_MODULES=tasks`). The relay retires an outbox row only once JetStream
-has it; each slice has a durable consumer per subject and catches up after
-downtime. A selection that splits a required edge refuses to boot without
-NATS. The receiver derives the producer from the wire subject, so restrict
-each instance to publishing under its own prefixes:
-`my-product op host nats-permissions` prints the stanza.
+- [Relay source](events-in-depth.md#relay-source): delete published events, or
+  keep them as an audit log.
+- [Replicas and snapshots](events-in-depth.md#replicas-and-snapshots): keep a
+  local copy of another module's data. The first start receives the producer's
+  current data, then live events.
+- [Record trust](events-in-depth.md#record-trust): events only some modules may
+  emit.
+- [NATS](events-in-depth.md#nats): split one product across deployments.

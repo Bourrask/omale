@@ -61,100 +61,73 @@ objects merge key by key:
 4. each `OMALE_CONFIG_DIR` directory (or `.config_dirs`), its `*.toml` in name
    order;
 5. `.config_toml(...)` inline;
-6. `OMALE_CFG_<MODULE>__<KEY>`: module id upper-cased with `-` as `_`, `__`
-   between nested keys. Values parse as JSON scalars, else strings.
+6. `OMALE_CFG_<MODULE>__<KEY>`. The module id is upper-cased with `-` as `_`,
+   and `__` separates nested keys. Values parse as JSON scalars, else strings.
 
-A section that fails to deserialize fails the boot. Reserved keys in a module
-section: `schedules` (`[tasks.schedules] purge-stale = "@every 6h"` or
-`"off"`) and `declared`. Put settings in TOML (a ConfigMap mounted as
-`OMALE_CONFIG_DIR`) and secrets in env.
+A section that fails to deserialize stops the boot. Two keys in a module section
+are reserved. `schedules` turns schedules on, off or to a new interval
+(`[tasks.schedules] purge-stale = "@every 6h"` or `"off"`). `declared` holds
+[declared resources](declared.md).
 
-`[host]` configures the host (env: `OMALE_CFG_HOST__<KEY>`); out-of-range
-values fail the boot:
+`[host]` configures the host itself (env `OMALE_CFG_HOST__<KEY>`). A value out
+of range stops the boot.
 
-| Key | Default | Range | Meaning |
-| --- | --- | --- | --- |
-| `apply_declared` | `"off"` | `"off"`, `"boot"` | apply declared resources at boot (below) |
-| `declared_generation` | unset | integer | the config's generation (below) |
-| `relay_lease_seconds` | 30 | 3 to 3600 | a crashed relay leader is replaced within about this long; renewed every third of it |
-| `host_pool_size` | 10 | 1 to 1000 | the host's connections per instance |
-| `module_pool_size` | 5 | 1 to 1000 | each module's connections per instance |
+| Key                   | Default | Range             | Meaning                                                                        |
+| --------------------- | ------- | ----------------- | ------------------------------------------------------------------------------ |
+| `apply_declared`      | `"off"` | `"off"`, `"boot"` | apply [declared resources](declared.md#applying-at-boot) at boot               |
+| `declared_generation` | unset   | integer           | the config's generation, same page                                             |
+| `relay_lease_seconds` | 30      | 3 to 3600         | a crashed [relay](concepts.md#relay) leader is replaced within about this long |
+| `host_pool_size`      | 10      | 1 to 1000         | the host's connections per instance                                            |
+| `module_pool_size`    | 5       | 1 to 1000         | each module's connections per instance                                         |
 
-Connections per instance: `host_pool_size + module_pool_size × modules`
-(defaults, 6 modules: 40). Size Postgres `max_connections` for every
-instance plus ops.
+Each instance opens up to `host_pool_size + module_pool_size × modules`
+connections. With the defaults and 6 modules that is 40. Size Postgres
+`max_connections` for every instance plus ops.
 
-## Ops
+## Built-in ops
 
-`my-product op` lists every op; `my-product op <module> <name> [key=value ...]`
-runs one with the serving config and wiring, but no relay and no schedule.
+`my-product op` lists every op. `my-product op <module> <name> [key=value ...]`
+runs one with the serving config, but without relaying or schedules.
 
-| Op | Does |
-| --- | --- |
-| `op host migrate` | provision every module and run migrations, then exit (a deploy step before the rollout) |
-| `op host run-schedule module=<id> name=<schedule>` | run one schedule now; serving instances relay what it stages |
-| `op host rotate-credentials module=<id>` | new stored password for a module role; restart instances after |
-| `op host nats-permissions` | print the NATS user permissions this instance's slice needs |
-| `op config plan\|apply\|export` | declared resources, below |
+| Op                                                 | Does                                                                |
+| -------------------------------------------------- | ------------------------------------------------------------------- |
+| `op host migrate`                                  | provision every module, run migrations, exit                        |
+| `op host run-schedule module=<id> name=<schedule>` | run one schedule now; serving instances relay what it stages        |
+| `op host rotate-credentials module=<id>`           | new stored password for a module role; restart instances after      |
+| `op host dlq ...`                                  | list, show and replay dead letters ([Failures](events.md#failures)) |
+| `op host nats-permissions`                         | print the NATS permissions this instance's slice needs              |
+| `op config plan\|apply\|export`                    | [declared resources](declared.md#5-plan-apply-export)               |
 
-## Declared resources
+## HTTP endpoints, metrics, tracing
 
-Modules can expose kinds of resources operators would otherwise create in a
-UI (tags, lists, templates). A deployment declares them in config files:
+Both listeners serve `/health/live`, `/health/ready` and `/health/dependencies`
+without authentication. `/health/live` answers 200 while serving.
+`/health/ready` answers 200 when the database replies within 2 s, else 503.
+`/openapi.json`, `/docs`, `/manifest.json` and `/_omale/me` sit behind the auth
+chain. On SIGTERM the binary shuts down gracefully and releases its relay
+leases.
 
-```toml
-[shelf.declared.tag.urgent]        # module shelf, kind tag, key urgent
-label = "Urgent"
-color = "red"
+`/metrics` lives on the operator listener and serves OpenMetrics. It covers HTTP
+traffic, outbox backlog, relay lag, dead letters, schedules, declared resource
+drift, and database and process figures. Relay lag is
+`omale_outbox_oldest_age_seconds`, the age of the oldest unpublished event. A
+module adds its own metrics with
+`mc.metrics().counter("created", "Tasks created")`.
 
-[shelf.declared.list.inbox]
-name = "Inbox"
-tags = ["shelf:tag/urgent"]         # reference: "module:kind/key"
-```
+Call `omale::telemetry::init()` at the top of `main` and keep the guard it
+returns. A request, the events it stages and every reaction then share one
+trace.
 
-- They are validated at boot: an unknown kind, a refused spec or a dangling
-  reference fails it, naming the file and path.
-- `op config plan` diffs files against the database and provisions nothing (a
-  module without a schema yet plans every resource as a creation); `apply` reconciles
-  through the module's own code, so its events are emitted; `export` prints
-  UI-made resources as TOML to adopt them.
-- Applied resources are managed: the API refuses edits (409
-  `managed_by_config`) and the UI shows them read-only. Removed from the files,
-  one is orphaned (editable again) unless `prune = true`.
-- `[host] apply_declared = "boot"` applies at every boot instead; it never
-  deletes, and with `declared_generation` set it stands down on older files.
-- Writing a kind, and the ops in detail: [Declared resources](declared.md).
+## Scaling and images
 
-## HTTP surface, metrics, tracing
+Any number of instances can serve one database. Each module's relay has one
+leader at a time, and each schedule slot runs once. If you split modules across
+deployments and the split cuts a produce/consume edge, you need
+[NATS](events-in-depth.md#nats) with JetStream (`nats-server -js`).
 
-Both listeners serve `/health/live` (200 while serving), `/health/ready` (200
-when the database answers within 2 s, else 503) and `/health/dependencies`
-outside the auth chain, and `/openapi.json`, `/docs`, `/manifest.json` and
-`/_omale/me` inside it. SIGTERM shuts down gracefully and releases relay
-leases. Keep the operator listener off the public ingress.
-
-`/metrics` (operator listener) serves OpenMetrics: HTTP traffic, outbox
-backlog and relay lag, dead letters, schedules, declared-resource drift,
-database and process figures. A module adds its own with
-`mc.metrics().counter("created", "Tasks created")`. Call
-`omale::telemetry::init()` at the top of `main` and keep the guard: a request,
-the events it stages and every reaction share one trace.
-
-## Scaling, Kubernetes, images
-
-Any number of instances can serve one database: each module's relay has one
-leader at a time (a fenced lease) and each schedule slot runs once. Module
-slices that split a produce/consume edge need [NATS](events.md#nats).
-Under [`RelaySource::Log`](events.md#relay-source) outbox tables grow without
-bound: delete rows at or below the module's `omale.relay_checkpoint` seq on
-your own schedule.
-
-[`charts/omale`](../charts/omale/README.md) deploys a product on Kubernetes.
-The root `Dockerfile` builds a static musl binary into a `scratch` image
-(`docker/Dockerfile` is glibc); UI crates need Node and pnpm in the build
-image.
-
-## Embedded Postgres
+The root `Dockerfile` builds a static musl binary into a `scratch` image.
+`docker/Dockerfile` is the glibc variant. Crates with a UI need Node and pnpm in
+the build image.
 
 For desktop and standalone installs, the separate `omale-embedded-pg` project
 runs a Postgres the binary owns. Pass its URL to `.database_url(...)` and stop
