@@ -106,10 +106,11 @@ pub trait Module: Send + Sync + 'static {
         Vec::new()
     }
 
-    /// Surfaces whose UI remote the shell loads at startup and calls `boot`
-    /// on once, for instrumentation that must run on every page rather than
-    /// only the module's own. An undeclared surface fails the boot.
-    fn boot(&self) -> Vec<crate::frontend::SurfaceKind> {
+    /// UI surfaces whose remote the shell loads on every page and calls
+    /// `boot` on once, for instrumentation that must run everywhere rather
+    /// than only on the module's own pages. Unrelated to server boot (see
+    /// [`start`](Module::start)). An undeclared surface fails the boot.
+    fn boot_surfaces(&self) -> Vec<crate::frontend::SurfaceKind> {
         Vec::new()
     }
 
@@ -146,6 +147,12 @@ pub trait Module: Send + Sync + 'static {
         Vec::new()
     }
 
+    /// Runs once per boot, serving or running an op, module by module in
+    /// composition order. By then this module's migrations have run, its
+    /// config is resolved (`mc.config()`) and its routes are built; modules
+    /// composed after it are not migrated yet. Replica bootstrap, event
+    /// delivery to consumers and HTTP serving all wait until every module's
+    /// `start` has returned. An error fails the boot.
     async fn start(&self, _mc: &ModuleCtx<Self>, _ctx: &AppCtx) -> anyhow::Result<()>
     where
         Self: Sized,

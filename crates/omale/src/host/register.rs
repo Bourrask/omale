@@ -31,7 +31,7 @@ pub(crate) struct PendingModule {
     pub(crate) nav_requires: Vec<(&'static str, Requirements)>,
     pub(crate) widgets: Vec<crate::frontend::Widget>,
     /// Surfaces whose remote the shell boots at startup.
-    pub(crate) boot: Vec<crate::frontend::SurfaceKind>,
+    pub(crate) boot_surfaces: Vec<crate::frontend::SurfaceKind>,
     pub(crate) nav: Vec<crate::frontend::Nav>,
     pub(crate) produces: Vec<&'static str>,
     pub(crate) produces_schemas: Vec<(&'static str, serde_json::Value)>,
@@ -94,7 +94,7 @@ impl Host<Ungated> {
             requirements: module.requires(),
             nav_requires: module.nav_requires(),
             widgets: module.widgets(),
-            boot: module.boot(),
+            boot_surfaces: module.boot_surfaces(),
             nav: module.nav(),
             produces: contract.produces.clone(),
             produces_schemas: contract.produces_schemas.clone(),

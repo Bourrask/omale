@@ -45,8 +45,8 @@ pub struct ManifestUi {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub widgets: Vec<ManifestWidget>,
     /// The shell loads this remote at startup and calls its `boot` export
-    /// (`Module::boot`) — instrumentation that runs on every page, not on
-    /// one of the module's own. Omitted when false.
+    /// (`Module::boot_surfaces`): instrumentation that runs on every page,
+    /// not on one of the module's own. Omitted when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub boot: bool,
 }

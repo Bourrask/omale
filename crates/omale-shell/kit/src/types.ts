@@ -32,7 +32,7 @@ export interface ManifestUi {
   state: "enabled" | "locked";
   /** From `Module::widgets`. */
   widgets?: ManifestWidget[];
-  /** The remote exports `boot(ctx)`, run at shell startup (`Module::boot`). */
+  /** The remote exports `boot(ctx)`, run at shell startup (`Module::boot_surfaces`). */
   boot?: boolean;
 }
 
@@ -84,9 +84,9 @@ export interface Remote {
   widgets?: Record<string, ComponentType<WidgetProps<any>>>;
   /** Catch-all page. */
   page?: ComponentType<RemoteProps>;
-  /** Called once at shell startup when the module declares `Module::boot`,
-   *  for instrumentation that runs on every page. A boot-only remote may
-   *  omit `routes`. */
+  /** Called once at shell startup when the module declares
+   *  `Module::boot_surfaces`, for instrumentation that runs on every page.
+   *  A boot-only remote may omit `routes`. */
   boot?: (ctx: BootContext) => void | Promise<void>;
 }
 

@@ -28,7 +28,7 @@ pub(super) fn module_slots(
         format!("/{}", m.name)
     };
     validate_widgets(m.name, &m.widgets, m.frontend.as_ref())?;
-    validate_boot(m.name, &m.boot, m.frontend.as_ref())?;
+    validate_boot(m.name, &m.boot_surfaces, m.frontend.as_ref())?;
     // Lets UIs hide links and columns whose producer is absent.
     let wired: BTreeMap<String, bool> = m
         .consumer_meta
@@ -61,7 +61,7 @@ pub(super) fn module_slots(
             widget_slots(m, gates, kind),
             &nav_meta(m, gates, surface_gates, kind),
         )?
-        .map(|ui| ui.booted(m.boot.contains(&kind))))
+        .map(|ui| ui.booted(m.boot_surfaces.contains(&kind))))
     };
     let user = ManifestSlot {
         id: m.name,

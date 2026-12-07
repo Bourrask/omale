@@ -28,7 +28,7 @@ impl Module for Beacon {
             shared: &[],
         })
     }
-    fn boot(&self) -> Vec<SurfaceKind> {
+    fn boot_surfaces(&self) -> Vec<SurfaceKind> {
         self.0.clone()
     }
 }
@@ -93,7 +93,10 @@ async fn booting_an_undeclared_or_repeated_surface_fails_the_boot() {
         .err()
         .expect("an undeclared boot surface fails")
         .to_string();
-    assert!(err.contains("declares no operator UI"), "{err}");
+    assert!(
+        err.contains("(Module::boot_surfaces) but declares no operator UI"),
+        "{err}"
+    );
 
     let twice = omale::testing::spawn(host(Beacon(
         vec![SurfaceKind::User, SurfaceKind::User],
@@ -104,5 +107,5 @@ async fn booting_an_undeclared_or_repeated_surface_fails_the_boot() {
         .err()
         .expect("a repeated boot surface fails")
         .to_string();
-    assert!(err.contains("twice"), "{err}");
+    assert!(err.contains("twice in Module::boot_surfaces"), "{err}");
 }

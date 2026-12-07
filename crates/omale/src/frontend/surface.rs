@@ -89,7 +89,7 @@ impl Widget {
     }
 }
 
-/// Boot check for `Module::boot`: each surface declared, none twice.
+/// Boot check for `Module::boot_surfaces`: each surface declared, none twice.
 pub(crate) fn validate_boot(
     module: &str,
     boot: &[SurfaceKind],
@@ -102,11 +102,12 @@ pub(crate) fn validate_boot(
         };
         anyhow::ensure!(
             surface.is_some(),
-            "module '{module}' boots its {name} surface (Module::boot) but declares no {name} UI"
+            "module '{module}' boots its {name} surface (Module::boot_surfaces) but declares \
+             no {name} UI"
         );
         anyhow::ensure!(
             !boot[..i].contains(kind),
-            "module '{module}' lists its {name} surface twice in Module::boot"
+            "module '{module}' lists its {name} surface twice in Module::boot_surfaces"
         );
     }
     Ok(())
