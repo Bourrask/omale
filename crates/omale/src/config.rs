@@ -149,7 +149,7 @@ impl Accumulator<'_> {
         for (key, value) in table {
             let Some(module) = self.modules.iter().find(|m| **m == key) else {
                 tracing::warn!(section = %key, "config section matches no module composed in this host");
-                return Ok(());
+                continue;
             };
             let mut json = serde_json::to_value(value)?;
             if !json.is_object() {
@@ -438,6 +438,17 @@ mod tests {
     fn unknown_file_section_only_warns() {
         let r = resolve_simple(&[], Some("[other]\nx = 1\n"), &["todos"]).unwrap();
         assert!(r.sections.is_empty());
+    }
+
+    #[test]
+    fn unknown_file_section_keeps_the_rest_of_the_file() {
+        let r = resolve_simple(
+            &[],
+            Some("[another]\nx = 1\n[todos]\nopen_limit = 10\n"),
+            &["todos"],
+        )
+        .unwrap();
+        assert_eq!(r.sections["todos"], json!({"open_limit": 10}));
     }
 
     #[test]
