@@ -125,6 +125,8 @@ host resolves the `[tasks]` section (TOML files, then
 `OMALE_CFG_TASKS__MAX_TITLE_LEN=80`) and hands it over as `mc.config()`. A
 module never reads files or the environment; a section that does not
 deserialize fails the boot. Layering: [Deploying](deploying.md#configuration).
+Consumers read the module's config from their transaction: `tx.config()` is
+the same value as `mc.config()`.
 
 ## Ops and schedules
 

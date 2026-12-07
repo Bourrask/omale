@@ -71,6 +71,9 @@ redelivered event is skipped. It is bound to the org the producer was bound
 to, so the consumer writes under that org's row-level security. A consumer
 whose event nothing in the product produces is a boot error.
 
+`tx.config()` reads the module's resolved config, the same value as
+`mc.config()`.
+
 ## Delivery guarantees
 
 - **At least once, effect once.** The outbox survives crashes; the inbox
@@ -79,9 +82,8 @@ whose event nothing in the product produces is a boot error.
 - **Order.** One module's events are published in outbox order, and the relay
   stops at the first failure instead of skipping ahead. Over NATS, order holds
   per subject, not across subjects.
-- **Failures.** A handler returning `Err` is retried (three attempts, short
-  backoff), then dead-lettered into `omale.dlq` with the error. If even that
-  write fails, the event stays in the outbox.
+- **Failures.** A handler returning `Err` is retried, then dead-lettered
+  ([Failures](#failures)).
 - **Rejections.** `Ok(Ack::Rejected("reason"))` records a domain no-op; it is
   never retried or dead-lettered.
 - **Who did it.** `tx.actor()` is carried along reaction chains. An event a
@@ -102,6 +104,42 @@ is required, and boot fails without a producer. Mark it optional with
 `contract! { consumes: [optional TaskCreated], }` (or in `replicates:`). The
 product can then leave the producer out, and the feature that needs it stands
 down:
+
+- A route behind `.route_layer(omale::requires_producer::<TaskCreated>())`
+  answers `404 {"error":"unwired","missing":[...]}`.
+- The same requirement on a nav entry's or widget's `Requirements` drops it from
+  `/manifest.json`.
+- On a `Schedule`, it leaves the schedule unregistered.
+- In `Module::requires`, it covers the whole module.
+
+A handler returning `Err` is retried (three attempts, short backoff), then
+the event is dead-lettered into `omale.dlq` with the error and the full
+envelope. If even that write fails, the event stays in the outbox.
+
+An external event is one produced outside the product, for example by a CRM.
+Declare it with `Host::external("crm", &["contact.updated"])`, so its consumers
+boot without a producer in the host.
+
+### Failures
+
+A handler or [replica](concepts.md#replica) fold that returns `Err` or panics is
+retried three times with a short backoff. Then the event goes to the dead-letter
+table `omale.dlq` with the error and the full envelope. If that write fails, the
+event stays in the outbox. Fix the cause, then from any instance:
+
+```sh
+<binary> op host dlq list [module=<consumer>]   # id, module, event, attempts, age, error
+<binary> op host dlq replay id=<n>
+<binary> op host dlq replay module=<consumer>    # each of its dead events once
+<binary> op host dlq discard id=<n>              # dropped for good, logged
+```
+
+Replay re-stages the event into the producer's outbox with the same event
+id, and the serving instances' relays publish it. Consumers that already
+processed it skip it (inbox dedup); every consumer that has not gets a fresh
+delivery, so the replay clears all dead letters of that event, and a new
+failure dead-letters again. The `omale_dlq_events` metric counts what is
+waiting.
 
 ## Relay source
 

@@ -49,6 +49,16 @@ impl ModuleRuntime {
     pub(crate) fn module_name(&self) -> &'static str {
         self.name
     }
+
+    /// Panics only if `C` is not the module this runtime was provisioned for,
+    /// which only the string-keyed `TestApp::module_ctx` lookup can express.
+    pub(crate) fn config_as<C: 'static>(&self) -> &C {
+        self.config
+            .get()
+            .expect("module config is set during bind")
+            .downcast_ref::<C>()
+            .expect("ModuleCtx type matches its runtime by construction")
+    }
 }
 
 impl<M: Module> ModuleCtx<M> {
@@ -111,6 +121,7 @@ impl<M: Module> ModuleCtx<M> {
             org,
             actor: crate::tenancy::current_actor(),
             module: self.rt.name,
+            rt: self.rt.clone(),
             span,
             _m: PhantomData,
         })
@@ -145,16 +156,8 @@ impl<M: Module> ModuleCtx<M> {
 
     /// Precedence: struct defaults < `.config_value(...)` < config file <
     /// env. A bad section fails the boot: this is always valid.
-    ///
-    /// Panics only if `M` is not the module this runtime was provisioned for,
-    /// which only the string-keyed `TestApp::module_ctx` lookup can express.
     pub fn config(&self) -> &M::Config {
-        self.rt
-            .config
-            .get()
-            .expect("module config is set during bind")
-            .downcast_ref::<M::Config>()
-            .expect("ModuleCtx type matches its runtime by construction")
+        self.rt.config_as::<M::Config>()
     }
 
     /// Whether the product composes a producer of `E` that the host trusts

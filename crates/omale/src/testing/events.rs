@@ -133,7 +133,26 @@ impl TestApp {
 
     /// Run relay passes until every outbox is fully published (bounded) — the
     /// deterministic alternative to waiting on the background relays.
+    /// Warns about events dead-lettered during the drain, since a test that
+    /// only asserts on the happy path would otherwise pass silently.
     pub async fn drain(&self) -> anyhow::Result<()> {
+        let mark: i64 = sqlx::query_scalar("SELECT COALESCE(max(id), 0) FROM omale.dlq")
+            .fetch_one(&self.app.host_pool)
+            .await?;
+        self.drain_outboxes().await?;
+        let fresh: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT module, subject, error FROM omale.dlq WHERE id > $1 ORDER BY id",
+        )
+        .bind(mark)
+        .fetch_all(&self.app.host_pool)
+        .await?;
+        for (module, subject, error) in fresh {
+            tracing::warn!(%module, %subject, %error, "dead-lettered during drain");
+        }
+        Ok(())
+    }
+
+    async fn drain_outboxes(&self) -> anyhow::Result<()> {
         for _ in 0..100 {
             let mut published = 0usize;
             for RelayLease {
@@ -259,6 +278,20 @@ impl TestApp {
                 .fetch_all(&self.app.host_pool)
                 .await?;
         Ok(rows)
+    }
+
+    /// Like [`dlq`](Self::dlq), with the ids [`replay_dlq`](Self::replay_dlq)
+    /// takes.
+    pub async fn dead_letters(&self) -> anyhow::Result<Vec<crate::events::dlq::DeadLetter>> {
+        Ok(crate::events::dlq::list(&self.app.host_pool, None).await?)
+    }
+
+    /// Re-stages a dead letter as `op host dlq replay id=<n>` does; `drain()`
+    /// then delivers it.
+    pub async fn replay_dlq(&self, id: i64) -> anyhow::Result<()> {
+        let schema_of = |m: &str| self.app.schema_of(m);
+        crate::events::dlq::replay(&self.app.host_pool, &schema_of, id).await?;
+        Ok(())
     }
 
     /// Inbox rows for a module (event_id, status, reason).

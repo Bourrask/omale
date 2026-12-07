@@ -71,6 +71,10 @@ Nothing is relayed and no schedule runs until the test says so. `app.drain()`
 relays every outbox until all are empty; `relay_once("tasks")` does one pass. `staged::<E>()`,
 `dlq()`, `inbox(module)` and `outbox_len(module)` inspect state.
 
+`drain()` logs a warning naming the module and event of every dead letter
+it caused. `dead_letters()` lists them with ids, and `replay_dlq(id)`
+re-stages one as `op host dlq replay` does; the next `drain()` delivers it.
+
 `deliver` tests a module without its producer. It also tests
 [record trust](events-in-depth.md#record-trust): a `MembershipChanged` delivered
 from a module that is not the declared [directory](concepts.md#directory) must

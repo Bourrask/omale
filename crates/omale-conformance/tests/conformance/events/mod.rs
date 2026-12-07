@@ -2,7 +2,9 @@
 //! provenance, schema evolution, event sourcing.
 
 mod actor;
+mod consumer_config;
 mod contract_macro;
+mod dead_letters;
 mod event_sourcing;
 mod grants_replica;
 mod record_provenance;

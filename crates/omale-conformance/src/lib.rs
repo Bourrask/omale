@@ -13,6 +13,7 @@
 pub mod declared;
 pub mod grants;
 pub mod optional_wiring;
+pub mod picky;
 pub mod pinger;
 pub mod premium;
 pub mod registry;
@@ -22,6 +23,7 @@ pub mod tuner;
 pub mod vault;
 
 pub use grants::{grant_cap, grant_feature, metered_limit, Biller, Metered, RES_CAP};
+pub use picky::{picked, Picky, PickyConfig};
 pub use pinger::{produce_ping, Mode, Ping, Pinger};
 pub use premium::Premium;
 pub use registry::{mirror_rows, set_name, Mirror, NameSet, Registry};

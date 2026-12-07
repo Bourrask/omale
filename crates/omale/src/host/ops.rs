@@ -107,7 +107,62 @@ impl App {
                 println!("ran schedule {module} {schedule}");
                 Ok(())
             }
+            "dlq" => self.run_dlq_op(args).await,
             _ => anyhow::bail!("no op 'host {name}' — run `op` to list"),
+        }
+    }
+
+    /// The producer's schema, for re-staging a dead letter into its outbox.
+    pub(crate) fn schema_of(&self, module: &str) -> Option<String> {
+        self.runtimes
+            .iter()
+            .find(|rt| rt.module_name() == module)
+            .map(|rt| rt.schema().to_string())
+    }
+
+    /// Runs without the relay lease; the serving instances' relays publish
+    /// what a replay re-stages.
+    async fn run_dlq_op(&self, args: OpArgs) -> anyhow::Result<()> {
+        use crate::events::dlq;
+        let id = || -> anyhow::Result<Option<i64>> { args.get_parse::<i64>("id") };
+        let schema_of = |m: &str| self.schema_of(m);
+        match args.positional().next() {
+            Some("list") => {
+                let rows = dlq::list(&self.host_pool, args.get_nonempty("module")).await?;
+                print!("{}", dlq::render(&rows));
+                Ok(())
+            }
+            Some("replay") => match (id()?, args.get_nonempty("module")) {
+                (Some(id), None) => {
+                    let r = dlq::replay(&self.host_pool, &schema_of, id).await?;
+                    println!("replayed {id} (event {}, outbox seq {})", r.event_id, r.seq);
+                    Ok(())
+                }
+                (None, Some(module)) => {
+                    let done = dlq::replay_consumer(&self.host_pool, &schema_of, module).await?;
+                    for r in &done {
+                        println!(
+                            "replayed {} (event {}, outbox seq {})",
+                            r.id, r.event_id, r.seq
+                        );
+                    }
+                    println!("{} event(s) replayed for '{module}'", done.len());
+                    Ok(())
+                }
+                _ => anyhow::bail!("replay takes id=<n> or module=<consumer>"),
+            },
+            Some("discard") => {
+                let id = id()?.ok_or_else(|| anyhow::anyhow!("discard takes id=<n>"))?;
+                let d = dlq::discard(&self.host_pool, id)
+                    .await?
+                    .ok_or_else(|| anyhow::anyhow!("no dead letter {id}"))?;
+                println!("discarded {id} ({} for '{}')", d.subject, d.module);
+                Ok(())
+            }
+            _ => anyhow::bail!(
+                "usage: dlq list [module=<consumer>] | replay id=<n> | replay module=<consumer> \
+                 | discard id=<n>"
+            ),
         }
     }
 
@@ -231,6 +286,11 @@ impl App {
                 "host",
                 "run-schedule",
                 "Run one schedule's handler now, once (module=<id> name=<schedule>)",
+            ),
+            (
+                "host",
+                "dlq",
+                "Dead letters: list [module=<consumer>], replay id=<n> | module=<consumer>, discard id=<n>",
             ),
             (
                 "config",

@@ -23,6 +23,7 @@ pub struct ModuleTx<'a, M: Module> {
     pub(crate) org: OrgBinding,
     pub(crate) actor: Option<crate::tenancy::Actor>,
     pub(crate) module: &'static str,
+    pub(crate) rt: std::sync::Arc<super::ModuleRuntime>,
     /// Closed with the transaction.
     pub(crate) span: tracing::Span,
     pub(super) _m: PhantomData<fn() -> M>,
@@ -45,6 +46,12 @@ impl<'a, M: Module> ModuleTx<'a, M> {
     /// timers, snapshot bootstrap) and for events staged without one.
     pub fn actor(&self) -> Option<&crate::tenancy::Actor> {
         self.actor.as_ref()
+    }
+
+    /// The same resolved config as `ModuleCtx::config`, for code that only
+    /// holds a transaction (consumers, folds).
+    pub fn config(&self) -> &M::Config {
+        self.rt.config_as::<M::Config>()
     }
 
     pub async fn commit(self) -> anyhow::Result<()> {

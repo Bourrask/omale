@@ -7,6 +7,7 @@
 mod bus;
 mod contract;
 mod deliver;
+pub mod dlq;
 mod enqueue;
 mod event;
 mod lease;
