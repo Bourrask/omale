@@ -1,13 +1,14 @@
 //! The JetStream transport: the checkpoint advances only on the stream's ack,
-//! durable consumers replay what they missed, the stream dedups republished
-//! event ids, and provenance comes from the wire subject, never the payload.
+//! durable consumers replay what they missed, the stream dedups a republished
+//! outbox row but not a dead-letter replay, and provenance comes from the
+//! wire subject, never the payload.
 //! Feature-gated; needs a JetStream-enabled nats-server.
 #![cfg(feature = "nats")]
 
 use omale::{DevAuthenticator, Grant, GrantSubject, GrantedLimit, Host, Open, RelaySource};
 use omale_conformance::{
-    grant_cap, grant_feature, heard, metered_limit, produce_ping, say, Biller, Listener, Metered,
-    Mode, Pinger, Premium, Speaker,
+    grant_cap, grant_feature, heard, metered_limit, picked, produce_ping, say, Biller, Listener,
+    Metered, Mode, Picky, Pinger, Premium, Speaker,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -305,8 +306,8 @@ async fn a_record_reaches_both_a_module_replica_and_every_slice() -> anyhow::Res
     Ok(())
 }
 
-/// A relay crash between publish and checkpoint republishes the same event
-/// id, which the stream's duplicate window must drop.
+/// A message id the stream already holds is dropped inside its duplicate
+/// window.
 #[tokio::test]
 async fn republished_event_ids_dedup_in_the_stream() -> anyhow::Result<()> {
     let Some(url) = nats_url() else {
@@ -353,6 +354,102 @@ async fn republished_event_ids_dedup_in_the_stream() -> anyhow::Result<()> {
 
     let after = stream.info().await?.state.messages;
     assert_eq!(after, before + 1, "the republish deduped in the stream");
+    Ok(())
+}
+
+async fn stream_messages(url: &str, prefix: &str) -> anyhow::Result<u64> {
+    let js = async_nats::jetstream::new(async_nats::connect(url).await?);
+    Ok(js.get_stream(prefix).await?.info().await?.state.messages)
+}
+
+/// The relay republishing a row it already published (a crash before the
+/// checkpoint moved) must not put the event in the stream twice.
+#[tokio::test]
+async fn a_relay_republish_of_the_same_row_dedups_in_the_stream() -> anyhow::Result<()> {
+    let Some(url) = nats_url() else {
+        eprintln!("skipping: OMALE_TEST_NATS_URL not set");
+        return Ok(());
+    };
+    let prefix = unique_prefix();
+    let app = omale::testing::spawn(
+        Host::new()
+            .module(Speaker)
+            .entitlement(Open)
+            .relay_source(RelaySource::Log)
+            .nats(&url)
+            .nats_prefix(&prefix),
+    )
+    .await?;
+    say(&app.module_ctx::<Speaker>("speaker"), "once").await?;
+    app.drain().await?;
+    assert_eq!(stream_messages(&url, &prefix).await?, 1);
+
+    let pool = sqlx::PgPool::connect(&app.database_url()).await?;
+    sqlx::query("UPDATE omale.relay_checkpoint SET seq = 0 WHERE module = 'speaker'")
+        .execute(&pool)
+        .await?;
+    assert_eq!(
+        app.relay_once("speaker").await?,
+        1,
+        "the row went out again"
+    );
+
+    assert_eq!(
+        stream_messages(&url, &prefix).await?,
+        1,
+        "the republish deduped in the stream"
+    );
+    Ok(())
+}
+
+/// A dead-letter replay reuses the event id; inside the stream's duplicate
+/// window it must still reach the consumer that failed, not be dropped as a
+/// duplicate after its dead letter is gone.
+#[tokio::test]
+async fn a_dead_letter_replayed_inside_the_duplicate_window_is_delivered() -> anyhow::Result<()> {
+    let Some(url) = nats_url() else {
+        eprintln!("skipping: OMALE_TEST_NATS_URL not set");
+        return Ok(());
+    };
+    let (picky, broken) = Picky::broken();
+    let app = omale::testing::spawn(
+        Host::new()
+            .module(Pinger::new(Mode::Count))
+            .module(picky)
+            .authenticator(DevAuthenticator::default())
+            .entitlement(Open)
+            .nats(&url)
+            .nats_prefix(unique_prefix()),
+    )
+    .await?;
+    produce_ping(&app.module_ctx::<Pinger>("pinger"), 42).await?;
+    app.drain().await?;
+
+    let mut dead = Vec::new();
+    for _ in 0..500 {
+        dead = app.dead_letters().await?;
+        if !dead.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(dead.len(), 1, "picky dead-lettered the ping");
+
+    broken.store(false, std::sync::atomic::Ordering::SeqCst);
+    app.replay_dlq(dead[0].id).await?;
+    app.drain().await?;
+
+    let picky = app.module_ctx::<Picky>("picky");
+    let mut got = Vec::new();
+    for _ in 0..250 {
+        got = picked(&picky).await?;
+        if !got.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(got, vec![42], "the replay reached the healed consumer");
+    assert_eq!(seen(&app).await, 1, "the consumer that succeeded dedups");
     Ok(())
 }
 

@@ -22,6 +22,13 @@ pub enum RelaySource {
     Log,
 }
 
+tokio::task_local! {
+    /// The outbox row a publish comes from, for transports that dedup on a
+    /// message id: a retry of the same row must dedup, while a dead-letter
+    /// replay is a new row carrying the same event id and must not.
+    pub(crate) static OUTBOX_SEQ: i64;
+}
+
 #[derive(sqlx::FromRow)]
 struct OutboxRow {
     seq: i64,
@@ -104,8 +111,11 @@ pub(crate) async fn relay_tick(
 
     let mut published: Vec<i64> = Vec::with_capacity(rows.len());
     for row in &rows {
-        publisher
-            .publish(&row.envelope(module), &row.payload)
+        OUTBOX_SEQ
+            .scope(
+                row.seq,
+                publisher.publish(&row.envelope(module), &row.payload),
+            )
             .await?;
         published.push(row.seq);
     }
@@ -165,8 +175,11 @@ pub(crate) async fn relay_tick_log(
         if fenced {
             break;
         }
-        publisher
-            .publish(&row.envelope(module), &row.payload)
+        OUTBOX_SEQ
+            .scope(
+                row.seq,
+                publisher.publish(&row.envelope(module), &row.payload),
+            )
             .await?;
         last_published = Some(row.seq);
         published += 1;

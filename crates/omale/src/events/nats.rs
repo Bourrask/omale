@@ -43,6 +43,18 @@ fn wire_subject(prefix: &str, env: &Envelope) -> String {
     }
 }
 
+/// The stream's dedup key. Keyed on the outbox row, not the event alone: a
+/// relay republishing a row it already sent must be dropped, but a dead-letter
+/// replay re-stages the same event id as a new row, and dropping that would
+/// lose the event after its dead letter was cleared. Consumers still dedup on
+/// the event id.
+fn message_id(env: &Envelope) -> String {
+    match super::relay::OUTBOX_SEQ.try_with(|seq| *seq) {
+        Ok(seq) => format!("{}:{seq}", env.event_id),
+        Err(_) => env.event_id.to_string(),
+    }
+}
+
 pub struct NatsTransport {
     context: jetstream::Context,
     prefix: String,
@@ -68,7 +80,7 @@ impl NatsTransport {
                 name: self.prefix.clone(),
                 subjects: vec![format!("{}.>", self.prefix)],
                 // A relay crash between publish and checkpoint republishes
-                // the same event id; inside this window that is a no-op.
+                // the same outbox row; inside this window that is a no-op.
                 duplicate_window: Duration::from_secs(120),
                 ..Default::default()
             })
@@ -92,7 +104,7 @@ impl Publisher for NatsTransport {
         let mut headers = async_nats::HeaderMap::new();
         headers.insert(
             async_nats::header::NATS_MESSAGE_ID,
-            env.event_id.to_string().as_str(),
+            message_id(env).as_str(),
         );
         let subject = wire_subject(&self.prefix, env);
         let span = tracing::info_span!(
