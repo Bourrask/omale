@@ -18,6 +18,28 @@ pub struct DeadLetter {
     pub attempts: i32,
     pub payload: serde_json::Value,
     pub age_secs: i64,
+    pub org: Option<String>,
+    /// Who caused the event, as stamped on its envelope.
+    pub actor: Option<String>,
+}
+
+const COLUMNS: &str = "id, event_id, module, subject, source, error, attempts, payload, \
+                       extract(epoch FROM now() - created_at)::int8, org, actor";
+
+fn from_row(r: &sqlx::postgres::PgRow) -> DeadLetter {
+    DeadLetter {
+        id: r.get(0),
+        event_id: r.get(1),
+        module: r.get(2),
+        subject: r.get(3),
+        source: r.get(4),
+        error: r.get(5),
+        attempts: r.get(6),
+        payload: r.get(7),
+        age_secs: r.get(8),
+        org: r.get(9),
+        actor: r.get(10),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -63,28 +85,21 @@ impl From<sqlx::Error> for ReplayError {
 
 /// Oldest first, optionally one consumer's.
 pub async fn list(host_pool: &PgPool, module: Option<&str>) -> sqlx::Result<Vec<DeadLetter>> {
-    let rows = sqlx::query(
-        "SELECT id, event_id, module, subject, source, error, attempts, payload, \
-                extract(epoch FROM now() - created_at)::int8 \
-         FROM omale.dlq WHERE $1::text IS NULL OR module = $1 ORDER BY id",
-    )
+    let rows = sqlx::query(&format!(
+        "SELECT {COLUMNS} FROM omale.dlq WHERE $1::text IS NULL OR module = $1 ORDER BY id"
+    ))
     .bind(module)
     .fetch_all(host_pool)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| DeadLetter {
-            id: r.get(0),
-            event_id: r.get(1),
-            module: r.get(2),
-            subject: r.get(3),
-            source: r.get(4),
-            error: r.get(5),
-            attempts: r.get(6),
-            payload: r.get(7),
-            age_secs: r.get(8),
-        })
-        .collect())
+    Ok(rows.iter().map(from_row).collect())
+}
+
+pub async fn get(host_pool: &PgPool, id: i64) -> sqlx::Result<Option<DeadLetter>> {
+    let row = sqlx::query(&format!("SELECT {COLUMNS} FROM omale.dlq WHERE id = $1"))
+        .bind(id)
+        .fetch_optional(host_pool)
+        .await?;
+    Ok(row.as_ref().map(from_row))
 }
 
 /// Re-stages the event into the producer's outbox with the same event id
@@ -176,28 +191,16 @@ pub async fn replay_consumer(
 /// The event is dropped for that consumer for good; logged, since nothing
 /// else records it.
 pub async fn discard(host_pool: &PgPool, id: i64) -> sqlx::Result<Option<DeadLetter>> {
-    let Some(r) = sqlx::query(
-        "DELETE FROM omale.dlq WHERE id = $1 \
-         RETURNING id, event_id, module, subject, source, error, attempts, payload, \
-                   extract(epoch FROM now() - created_at)::int8",
-    )
+    let Some(r) = sqlx::query(&format!(
+        "DELETE FROM omale.dlq WHERE id = $1 RETURNING {COLUMNS}"
+    ))
     .bind(id)
     .fetch_optional(host_pool)
     .await?
     else {
         return Ok(None);
     };
-    let dl = DeadLetter {
-        id: r.get(0),
-        event_id: r.get(1),
-        module: r.get(2),
-        subject: r.get(3),
-        source: r.get(4),
-        error: r.get(5),
-        attempts: r.get(6),
-        payload: r.get(7),
-        age_secs: r.get(8),
-    };
+    let dl = from_row(&r);
     tracing::warn!(
         id,
         event_id = %dl.event_id,
@@ -258,6 +261,37 @@ pub fn render(rows: &[DeadLetter]) -> String {
     out
 }
 
+/// The `op host dlq show` detail: the whole error and payload, which the
+/// list cuts.
+pub fn render_one(d: &DeadLetter) -> String {
+    let or_dash = |v: &Option<String>| v.clone().unwrap_or_else(|| "-".into());
+    let fields = [
+        ("id", d.id.to_string()),
+        ("event", d.subject.clone()),
+        ("event id", d.event_id.to_string()),
+        ("consumer", d.module.clone()),
+        ("producer", d.source.clone()),
+        ("org", or_dash(&d.org)),
+        ("actor", or_dash(&d.actor)),
+        ("attempts", d.attempts.to_string()),
+        ("age", age(d.age_secs)),
+    ];
+    let mut out = String::new();
+    for (k, v) in fields {
+        out.push_str(&format!("{k:<10}{v}\n"));
+    }
+    out.push_str("error\n");
+    for line in d.error.lines() {
+        out.push_str(&format!("  {line}\n"));
+    }
+    out.push_str("payload\n");
+    let payload =
+        serde_json::to_string_pretty(&d.payload).unwrap_or_else(|_| d.payload.to_string());
+    out.push_str(&payload);
+    out.push('\n');
+    out
+}
+
 fn age(secs: i64) -> String {
     match secs {
         s if s < 60 => format!("{s}s"),
@@ -290,6 +324,8 @@ mod tests {
             source: "pinger".into(),
             error: error.into(),
             attempts: 3,
+            org: None,
+            actor: None,
             payload: serde_json::json!({}),
             age_secs,
         }
@@ -317,5 +353,26 @@ mod tests {
         assert_eq!(first_line(&long).len(), 103);
         assert_eq!(age(59), "59s");
         assert_eq!(age(3600), "1h");
+    }
+
+    #[test]
+    fn shows_one_dead_letter_in_full() {
+        let mut d = dl(3, "picky", "picky is broken\ncaused by: x", 125);
+        d.org = Some("acme".into());
+        d.payload = serde_json::json!({"n": 42});
+        assert_eq!(
+            render_one(&d),
+            "id        3\n\
+             event     pinger.conformance.ping\n\
+             event id  00000000-0000-0000-0000-000000000000\n\
+             consumer  picky\n\
+             producer  pinger\n\
+             org       acme\n\
+             actor     -\n\
+             attempts  3\n\
+             age       2m\n\
+             error\n  picky is broken\n  caused by: x\n\
+             payload\n{\n  \"n\": 42\n}\n"
+        );
     }
 }

@@ -151,6 +151,14 @@ impl App {
                 }
                 _ => anyhow::bail!("replay takes id=<n> or module=<consumer>"),
             },
+            Some("show") => {
+                let id = id()?.ok_or_else(|| anyhow::anyhow!("show takes id=<n>"))?;
+                let d = dlq::get(&self.host_pool, id)
+                    .await?
+                    .ok_or_else(|| anyhow::anyhow!("no dead letter {id}"))?;
+                print!("{}", dlq::render_one(&d));
+                Ok(())
+            }
             Some("discard") => {
                 let id = id()?.ok_or_else(|| anyhow::anyhow!("discard takes id=<n>"))?;
                 let d = dlq::discard(&self.host_pool, id)
@@ -160,8 +168,8 @@ impl App {
                 Ok(())
             }
             _ => anyhow::bail!(
-                "usage: dlq list [module=<consumer>] | replay id=<n> | replay module=<consumer> \
-                 | discard id=<n>"
+                "usage: dlq list [module=<consumer>] | show id=<n> | replay id=<n> \
+                 | replay module=<consumer> | discard id=<n>"
             ),
         }
     }
@@ -290,7 +298,7 @@ impl App {
             (
                 "host",
                 "dlq",
-                "Dead letters: list [module=<consumer>], replay id=<n> | module=<consumer>, discard id=<n>",
+                "Dead letters: list [module=<consumer>], show id=<n>, replay id=<n> | module=<consumer>, discard id=<n>",
             ),
             (
                 "config",

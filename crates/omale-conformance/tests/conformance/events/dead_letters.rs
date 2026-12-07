@@ -114,6 +114,9 @@ async fn the_dlq_op_refuses_bad_arguments() -> anyhow::Result<()> {
         &["replay", "id=999"],
         &["discard"],
         &["discard", "id=999"],
+        &["show"],
+        &["show", "id=x"],
+        &["show", "id=999"],
     ] {
         assert!(
             app.run_op("host", "dlq", args(bad)).await.is_err(),
@@ -124,5 +127,21 @@ async fn the_dlq_op_refuses_bad_arguments() -> anyhow::Result<()> {
         .op_list()
         .iter()
         .any(|(m, n, _)| (*m, *n) == ("host", "dlq")));
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_dlq_op_shows_one_dead_letter() -> anyhow::Result<()> {
+    let (app, _) = spawn().await?;
+    produce_ping(&app.module_ctx::<Pinger>("pinger"), 5).await?;
+    app.drain().await?;
+    let dead = &app.dead_letters().await?[0];
+    assert_eq!(dead.source, "pinger");
+    assert_eq!(dead.org, None);
+    assert_eq!(dead.payload, serde_json::json!({ "n": 5 }));
+
+    app.run_op("host", "dlq", args(&["show", &format!("id={}", dead.id)]))
+        .await?;
+    assert_eq!(app.dead_letters().await?.len(), 1, "show changes nothing");
     Ok(())
 }

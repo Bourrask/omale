@@ -131,6 +131,7 @@ event stays in the outbox. Fix the cause, then from any instance:
 
 ```sh
 <binary> op host dlq list [module=<consumer>]   # id, module, event, attempts, age, error
+<binary> op host dlq show id=<n>                 # one in full: org, actor, error, payload
 <binary> op host dlq replay id=<n>
 <binary> op host dlq replay module=<consumer>    # each of its dead events once
 <binary> op host dlq discard id=<n>              # dropped for good, logged
