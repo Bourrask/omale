@@ -9,7 +9,7 @@ use serde_json::Value;
 use super::desired::ModuleDesired;
 use super::erase::SpecRow;
 use super::reconcile::{KindStat, Run, RunInput, StoodDown};
-use super::{ErasedKinds, Mode, Plan, DECLARED_KEY};
+use super::{Action, Change, ErasedKinds, Mode, Plan, DECLARED_KEY};
 use crate::module::ModuleRuntime;
 
 pub(crate) struct DeclaredState {
@@ -60,9 +60,12 @@ impl DeclaredState {
                     )
                 })?;
             }
-            kinds
-                .check_all(&d.resources)
-                .map_err(|(kind, e)| anyhow::anyhow!("{name}.{DECLARED_KEY}.{kind}: {e}"))?;
+            kinds.check_all(&d.resources).map_err(|(kind, e)| {
+                anyhow::anyhow!(
+                    "{}: {name}.{DECLARED_KEY}.{kind}: {e}",
+                    origins(&d.resources, &kind)
+                )
+            })?;
             modules.push(DeclaredModule {
                 name,
                 kinds,
@@ -130,6 +133,20 @@ impl DeclaredState {
         for d in self.selected(module)? {
             if let Some(k) = kind {
                 ensure_kind(d, k)?;
+            }
+            if !d.rt.provisioned {
+                anyhow::ensure!(
+                    matches!(mode, Mode::Plan { .. }),
+                    "module '{}' is not provisioned",
+                    d.name
+                );
+                plan.notes.push(format!(
+                    "{}: not provisioned yet: all declared resources would be created",
+                    d.name
+                ));
+                plan.changes
+                    .extend(unprovisioned(d).filter(|c| kind.is_none_or(|k| k == c.kind)));
+                continue;
             }
             let res = d.kinds.run(d.rt.clone(), self.input(d, mode)).await;
             let Some(run) = self.outcome(d.name, mode, res)? else {
@@ -211,7 +228,7 @@ impl DeclaredState {
     /// Every kind's counts: a plan without previews, rolled back.
     pub(crate) async fn probe(&self) -> anyhow::Result<Vec<KindStat>> {
         let mut out = Vec::new();
-        for d in &self.modules {
+        for d in self.modules.iter().filter(|d| d.rt.provisioned) {
             let input = self.input(d, Mode::Plan { previews: false });
             let run = d.kinds.run(d.rt.clone(), input).await?;
             out.extend(run.stats);
@@ -227,7 +244,11 @@ impl DeclaredState {
         include_managed: bool,
     ) -> anyhow::Result<String> {
         let mut root = toml::Table::new();
-        for d in self.selected(module)? {
+        for d in self
+            .selected(module)?
+            .into_iter()
+            .filter(|d| d.rt.provisioned)
+        {
             let rows = d
                 .kinds
                 .export(d.rt.clone(), kind, include_managed, &self.product)
@@ -245,6 +266,33 @@ impl DeclaredState {
         }
         Ok(toml::to_string(&root)?)
     }
+}
+
+/// A rule over a kind's whole set cannot point at one resource; its error
+/// names every source declaring that kind.
+fn origins(resources: &[super::desired::Resource], kind: &str) -> String {
+    let mut seen: Vec<&str> = Vec::new();
+    for r in resources.iter().filter(|r| r.kind == kind) {
+        if !seen.contains(&r.origin.as_str()) {
+            seen.push(&r.origin);
+        }
+    }
+    seen.join(", ")
+}
+
+/// Nothing exists to diff against: every declared resource is a creation.
+fn unprovisioned(d: &DeclaredModule) -> impl Iterator<Item = Change> + '_ {
+    d.desired.resources.iter().map(|r| Change {
+        module: d.name.to_string(),
+        kind: r.kind.clone(),
+        key: r.key.clone(),
+        action: Action::Create,
+        drift: false,
+        origin: Some(r.origin.clone()),
+        notes: Vec::new(),
+        diff: Vec::new(),
+        error: None,
+    })
 }
 
 fn log_boot_failure(module: &str, e: &anyhow::Error) {

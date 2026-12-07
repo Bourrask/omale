@@ -721,6 +721,43 @@ async fn a_rule_over_the_set_fails_the_boot() {
     )
     .await;
     assert!(err.contains("at most one gold tag"), "{err}");
+    assert!(err.contains("inline config"), "{err}");
+}
+
+/// A rule over the set names the files its resources come from.
+#[tokio::test]
+async fn a_rule_over_the_set_names_the_files() -> anyhow::Result<()> {
+    let dir = std::env::temp_dir().join(format!("omale-declared-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join("10-a.toml"),
+        "[shelf.declared.tag.a]\nlabel = \"A\"\ncolor = \"gold\"\n",
+    )?;
+    std::fs::write(
+        dir.join("20-b.toml"),
+        "[shelf.declared.tag.b]\nlabel = \"B\"\ncolor = \"gold\"\n",
+    )?;
+    let err = omale::testing::spawn(
+        Host::new()
+            .module(Shelf::default())
+            .authenticator(DevAuthenticator::default())
+            .entitlement(Open)
+            .config_dir(&dir),
+    )
+    .await
+    .err()
+    .expect("boot must fail")
+    .to_string();
+    std::fs::remove_dir_all(&dir)?;
+    let (a, b) = (dir.join("10-a.toml"), dir.join("20-b.toml"));
+    assert!(
+        err.contains(&*a.to_string_lossy())
+            && err.contains(&*b.to_string_lossy())
+            && err.contains("shelf.declared.tag: ")
+            && err.contains("at most one gold tag"),
+        "{err}"
+    );
+    Ok(())
 }
 
 #[tokio::test]

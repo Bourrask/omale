@@ -171,13 +171,12 @@ async fn the_inspection_boot_writes_nothing() -> anyhow::Result<()> {
         "the module's pool is read-only during an inspection"
     );
 
-    let other = omale::testing::spawn(
-        Host::new()
-            .module(Rack)
-            .authenticator(DevAuthenticator::default())
-            .entitlement(Open),
-    )
-    .await?;
+    let other = omale::testing::spawn(host(BASE)).await?;
+    let owner = sqlx::PgPool::connect(&other.database_url()).await?;
+    sqlx::query("DELETE FROM m_shelf._sqlx_migrations")
+        .execute(&owner)
+        .await?;
+    owner.close().await;
     let err = omale::testing::spawn_on(
         host(BASE).op_mode(true).inspect(true),
         &other.database_url(),
@@ -187,6 +186,92 @@ async fn the_inspection_boot_writes_nothing() -> anyhow::Result<()> {
     .expect("pending migrations refuse the inspection")
     .to_string();
     assert!(err.contains("shelf") && err.contains("migration"), "{err}");
+    Ok(())
+}
+
+/// Everything a boot could leave behind in one database: schemas, tables and
+/// their columns, row counts, and the database ACL a module role's CONNECT
+/// grant rewrites.
+async fn footprint(url: &str) -> anyhow::Result<String> {
+    let pool = sqlx::PgPool::connect(url).await?;
+    let mut out = String::new();
+    let acl: (Option<String>,) =
+        sqlx::query_as("SELECT datacl::text FROM pg_database WHERE datname = current_database()")
+            .fetch_one(&pool)
+            .await?;
+    out.push_str(&format!("acl {:?}\n", acl.0));
+    let schemas: Vec<(String,)> = sqlx::query_as(
+        "SELECT nspname::text FROM pg_namespace \
+         WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await?;
+    for (s,) in schemas {
+        out.push_str(&format!("schema {s}\n"));
+    }
+    let columns: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT table_schema::text, table_name::text, column_name::text \
+         FROM information_schema.columns \
+         WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2, 3",
+    )
+    .fetch_all(&pool)
+    .await?;
+    let mut tables = std::collections::BTreeSet::new();
+    for (s, t, c) in columns {
+        out.push_str(&format!("column {s}.{t}.{c}\n"));
+        tables.insert((s, t));
+    }
+    for (s, t) in tables {
+        let (n,): (i64,) = sqlx::query_as(&format!(r#"SELECT count(*) FROM "{s}"."{t}""#))
+            .fetch_one(&pool)
+            .await?;
+        out.push_str(&format!("rows {s}.{t} {n}\n"));
+    }
+    pool.close().await;
+    Ok(out)
+}
+
+/// `op config plan` on a database nothing provisioned yet leaves it exactly as
+/// it was and plans every declared resource as a creation; on a provisioned
+/// database it leaves no trace either.
+#[tokio::test]
+async fn plan_on_a_fresh_database_provisions_nothing() -> anyhow::Result<()> {
+    let fresh = omale::testing::spawn(host(BASE).op_mode(true).inspect(true)).await?;
+    let url = fresh.database_url();
+    let empty = footprint(&url).await?;
+    assert_eq!(empty, "acl None\nschema public\n", "a fresh database");
+    let plan = fresh.app().declared_plan(None, None).await?;
+    let mut got = actions(&plan);
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            ("list".into(), "inbox".into(), Action::Create),
+            ("tag".into(), "later".into(), Action::Create),
+            ("tag".into(), "urgent".into(), Action::Create),
+        ]
+    );
+    assert!(
+        plan.render()
+            .contains("shelf: not provisioned yet: all declared resources would be created"),
+        "{}",
+        plan.render()
+    );
+    fresh.run_op("config", "plan", args(&[])).await?;
+    assert_eq!(fresh.app().declared_export(None, None, true).await?, "");
+    assert_eq!(footprint(&url).await?, empty, "plan provisioned something");
+    drop(fresh);
+
+    let served = omale::testing::spawn_on(host(BASE), &url).await?;
+    let before = footprint(&url).await?;
+    let inspect = omale::testing::spawn_on(host(BASE).op_mode(true).inspect(true), &url).await?;
+    assert_eq!(
+        actions(&inspect.app().declared_plan(None, None).await?).len(),
+        3
+    );
+    inspect.run_op("config", "plan", args(&[])).await?;
+    assert_eq!(footprint(&url).await?, before);
+    drop(served);
     Ok(())
 }
 

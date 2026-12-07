@@ -27,6 +27,21 @@ pub(crate) async fn provision_host(owner: &PgPool) -> anyhow::Result<uuid::Uuid>
     Ok(id)
 }
 
+/// The deployment id once the host schema exists, nil on a database nothing
+/// provisioned yet.
+pub(crate) async fn existing_deployment(owner: &PgPool) -> anyhow::Result<uuid::Uuid> {
+    let table: Option<String> = sqlx::query_scalar("SELECT to_regclass('omale.deployment')::text")
+        .fetch_one(owner)
+        .await?;
+    if table.is_none() {
+        return Ok(uuid::Uuid::nil());
+    }
+    let id: Option<uuid::Uuid> = sqlx::query_scalar("SELECT id FROM omale.deployment LIMIT 1")
+        .fetch_optional(owner)
+        .await?;
+    Ok(id.unwrap_or_else(uuid::Uuid::nil))
+}
+
 const HOST_DDL: &str = r#"
 CREATE SCHEMA IF NOT EXISTS omale;
 CREATE TABLE IF NOT EXISTS omale.deployment (

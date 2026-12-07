@@ -12,6 +12,9 @@ pub struct ModuleRuntime {
     pub(crate) name: &'static str,
     pub(crate) schema: String,
     pub(crate) pool: PgPool,
+    /// False only on an inspection of a database where this module has no
+    /// schema yet: its pool cannot connect.
+    pub(crate) provisioned: bool,
     /// Type-erased because the runtime is built before `M` is in scope; set
     /// once before `routes()`/`start()` run.
     pub(crate) config: OnceLock<Arc<dyn Any + Send + Sync>>,

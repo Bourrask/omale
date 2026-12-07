@@ -182,25 +182,95 @@ pub(crate) async fn provision_module(
     let owner_opts: PgConnectOptions = database_url.parse()?;
     let database = owner_opts.get_database().unwrap_or("postgres").to_string();
     let role = role_for(&database, &schema);
-    let password = module_password(owner, &database, &role).await?;
-    create_role(owner, &database, &role, &password).await?;
-    create_schema(owner, &schema).await?;
-    match migrator {
-        Some(migrator) if inspect => refuse_pending(owner, &schema, name, migrator).await?,
-        Some(migrator) => run_migrations(owner, &schema, name, migrator).await?,
-        None => {}
-    }
-    grant_schema(owner, &schema, &role, org_tables).await?;
+    let (password, provisioned) = if inspect {
+        match existing_login(owner, &database, &schema, name, migrator).await? {
+            Some(password) => (password, true),
+            // Never connects: the role does not exist, and the declared
+            // plan diffs such a module against nothing without a query.
+            None => (uuid::Uuid::new_v4().simple().to_string(), false),
+        }
+    } else {
+        let password = module_password(owner, &database, &role).await?;
+        create_role(owner, &database, &role, &password).await?;
+        create_schema(owner, &schema).await?;
+        if let Some(migrator) = migrator {
+            run_migrations(owner, &schema, name, migrator).await?;
+        }
+        grant_schema(owner, &schema, &role, org_tables).await?;
+        (password, true)
+    };
     let login = owner_opts.clone().username(&role).password(&password);
+    let sizing = PoolSizing {
+        lazy_modules: sizing.lazy_modules || !provisioned,
+        ..sizing
+    };
     let pool = module_pool(login, &schema, sizing, inspect).await?;
     Ok(Arc::new(ModuleRuntime {
         name,
         schema,
         pool,
+        provisioned,
         config: OnceLock::new(),
         wiring,
         metrics,
     }))
+}
+
+/// An inspection provisions nothing and only reads what an earlier boot
+/// left: `None` when the module's schema does not exist yet.
+async fn existing_login(
+    owner: &PgPool,
+    database: &str,
+    schema: &str,
+    name: &str,
+    migrator: Option<&sqlx::migrate::Migrator>,
+) -> anyhow::Result<Option<String>> {
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)")
+            .bind(schema)
+            .fetch_one(owner)
+            .await?;
+    if !exists {
+        return Ok(None);
+    }
+    if let Some(migrator) = migrator {
+        refuse_pending(owner, schema, name, migrator).await?;
+    }
+    let role = role_for(database, schema);
+    let password = stored_password(owner, database, &role)
+        .await?
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "module '{name}': schema {schema} exists but its role has no stored \
+                 credential; provision first (`op host migrate`)"
+            )
+        })?;
+    Ok(Some(password))
+}
+
+async fn stored_password(
+    owner: &PgPool,
+    database: &str,
+    role: &str,
+) -> anyhow::Result<Option<String>> {
+    if let Ok(key) = std::env::var("OMALE_CREDENTIAL_KEY") {
+        if !key.is_empty() {
+            return Ok(Some(derive_password(&key, database, role)));
+        }
+    }
+    let table: Option<String> =
+        sqlx::query_scalar("SELECT to_regclass('omale.module_credentials')::text")
+            .fetch_one(owner)
+            .await?;
+    if table.is_none() {
+        return Ok(None);
+    }
+    Ok(
+        sqlx::query_scalar("SELECT password FROM omale.module_credentials WHERE role = $1")
+            .bind(role)
+            .fetch_optional(owner)
+            .await?,
+    )
 }
 
 /// Every boot must re-apply the same password, or a restart would invalidate
